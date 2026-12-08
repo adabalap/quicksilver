@@ -203,7 +203,11 @@ function initSyncChip(){
   const _so = setOnline; setOnline = function(on){ _so(on); syncRefresh(); };
   const _rh = renderHomeStrips; renderHomeStrips = function(){ _rh(); syncRefresh(); };
   addEventListener("online", syncRefresh); addEventListener("offline", syncRefresh);
-  setInterval(syncRefresh, 4000);
+  // Every 4 s while on screen: the chip is the only thing that reads it, and
+  // each pass reads the outbox from IndexedDB. Hidden, it waits for the next
+  // online/offline event or the next time the app is opened.
+  setInterval(()=>{ if (!document.hidden) syncRefresh(); }, 4000);
+  document.addEventListener("visibilitychange", ()=>{ if (!document.hidden) syncRefresh(); });
   syncRefresh();
 }
 

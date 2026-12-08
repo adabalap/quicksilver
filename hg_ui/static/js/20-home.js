@@ -18,7 +18,7 @@ function stampActive(){ lsSet(LV_KEY, new Date().toISOString()); }
     if (document.hidden){ stampActive(); S.hiddenAt = Date.now(); return; }
     if (S.hiddenAt && Date.now()-S.hiddenAt >= AWAY_MS){
       S.homeSince = lsGet(LV_KEY); S.wnDismissed = lsGet(WN_KEY) === S.homeSince; }
-    S.hiddenAt = 0; loadHome(true); stampActive();
+    S.hiddenAt = 0; loadHome(true); loadStats(); stampActive();
   });
   window.addEventListener("pagehide", stampActive);
 })();

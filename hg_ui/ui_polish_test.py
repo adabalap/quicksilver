@@ -542,6 +542,37 @@ try:
               f"an empty brief with the agent stopped says so, rather than blaming a lack of notes")
         check(not errs, f"no script errors on a fresh install: {errs[:2]}")
         b.close()
+
+        # ── in the background: no polling, and a dropped stream backs off ───
+        # The clock is fast-forwarded, so minutes of timers run in a moment and
+        # every request the page makes is counted, not guessed.
+        b = pw.chromium.launch(); pg = b.new_page(viewport={"width": 390, "height": 820})
+        hits = {"stats": 0, "events": 0}
+        def _count(req):
+            if "/api/stats" in req.url: hits["stats"] += 1
+        pg.on("request", _count)
+        def _drop_events(route):
+            hits["events"] += 1; route.abort()
+        pg.route("**/api/events", _drop_events)
+        pg.clock.install()
+        pg.add_init_script("try{localStorage.setItem('hg_tour','1')}catch(e){}")
+        pg.goto(B2 + "/"); pg.clock.run_for(5000); pg.wait_for_timeout(500)
+        pg.evaluate("""() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => true});
+                              Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => 'hidden'});
+                              document.dispatchEvent(new Event('visibilitychange')); }""")
+        s0, e0 = hits["stats"], hits["events"]
+        for _ in range(30):
+            pg.clock.run_for(10000)                     # five minutes, in steps so timers and retries interleave
+        pg.wait_for_timeout(300)
+        check(hits["stats"] == s0, f"hidden for five minutes, the counts are not polled ({hits['stats'] - s0} requests)")
+        retries = hits["events"] - e0
+        check(0 < retries <= 12, f"a dropped stream retries with backoff, not every 4 s ({retries} tries in 5 min; the fixed retry made 25)")
+        pg.evaluate("""() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => false});
+                              Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => 'visible'});
+                              document.dispatchEvent(new Event('visibilitychange')); }""")
+        pg.clock.run_for(1000); pg.wait_for_timeout(500)
+        check(hits["stats"] > s0, "coming back refreshes the counts at once")
+        b.close()
 finally:
     srv.terminate()
 t = P + F

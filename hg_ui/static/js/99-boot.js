@@ -587,6 +587,7 @@ async function quickPin(id){
   _RAIL_MQ.addEventListener("change", e=>{
     if (e.matches){ loadMenuTags(); $("menuLayer").classList.remove("on"); }
   });
-  setInterval(loadStats, 30000);
+  // Counts only matter on screen; coming back refreshes them at once (20-home.js).
+  setInterval(()=>{ if (!document.hidden) loadStats(); }, 30000);
   setInterval(()=>{ if (!NET.online) flushOutbox(); }, 12000);
 })();

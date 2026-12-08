@@ -80,8 +80,16 @@ function _notifyControl(){
   return `<div class="set-seg"><button class="set-seg-b" id="notifyOn">Turn on</button></div>`;
 }
 
+// Reconnect delay after the stream drops: 4 s, doubling to a minute, back to
+// 4 s once a connection opens. The stream stays up while the app is hidden --
+// it is what brings "note enriched" to the tray -- but a fixed 4 s retry
+// against a server that is down woke the phone fifteen times a minute, all
+// night, for nothing.
+let _sseDelay = 4000;
+const SSE_DELAY_MAX = 60000;
 function connectSSE(){
   const es = new EventSource(API_BASE+"/api/events");
+  es.onopen = ()=>{ _sseDelay = 4000; };
   es.addEventListener("note_created", refreshSoon);
   es.addEventListener("note_updated", refreshSoon);
   es.addEventListener("note_deleted", refreshSoon);
@@ -115,5 +123,5 @@ function connectSSE(){
     await refreshAll();
     if (S.cur?.id===d.id && !Ed.open){ S.cur = d; renderDetail(d); }
   });
-  es.onerror = ()=>{ es.close(); setTimeout(connectSSE, 4000); };
+  es.onerror = ()=>{ es.close(); setTimeout(connectSSE, _sseDelay); _sseDelay = Math.min(SSE_DELAY_MAX, _sseDelay * 2); };
 }
