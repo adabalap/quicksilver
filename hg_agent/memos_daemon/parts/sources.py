@@ -96,7 +96,10 @@ class SourcesMixin:
         last_bk = time.time()
         last_brief = 0.0   # 0 → first brief attempt happens on the next tick
         last_dup = 0.0
+        last_live = time.time()          # boot just stamped, with telemetry, above
+        last_prune = 0.0
         tick = max(1, int(self.cfg.get("main_loop_tick_seconds", 5)))
+        live_every = max(tick, int(self.cfg.get("liveness_seconds", 30)))
         beat_every = int(self.cfg.get("heartbeat_interval_seconds", 30))
         while self.running:
             time.sleep(tick)
@@ -108,14 +111,22 @@ class SourcesMixin:
             # heartbeat_interval_seconds (e.g. 3600) showed "Agent down" for 59
             # minutes of every hour, even though the agent was working fine.
             #
-            # So: stamp liveness on EVERY tick — one tiny settings write, cheap
-            # enough to do often — and gather the expensive telemetry (thermal
-            # zones, latency stats) only on the configured interval.
-            self.memos.heartbeat()
-            self._jobs_tick(recover=(now - last_brief >= 60))   # backoffs / app Retry
+            # So: stamp liveness often -- every `liveness_seconds` (30), well inside
+            # the app's 210 s "down" threshold -- and gather the expensive telemetry
+            # (thermal zones, latency stats) only on the configured interval.
+            #
+            # Not every tick. It was, at 5 s: one committed write to the phone's
+            # flash every five seconds, 17,280 a day, 12 of the 16 commits in an
+            # idle minute -- for a stamp the app reads against a 210 s threshold.
+            # The telemetry beat stamps liveness too (heartbeat() always does), so
+            # when it runs it IS the stamp, and the bare one is skipped.
             if beat_every > 0 and now - last_beat >= beat_every:
                 self.memos.heartbeat(self._telemetry())
-                last_beat = now
+                last_beat = last_live = now
+            elif now - last_live >= live_every:
+                self.memos.heartbeat()
+                last_live = now
+            self._jobs_tick(recover=(now - last_brief >= 60))   # backoffs / app Retry
             if now - last_bk >= 3600:     # hourly: backup
                 self.memos.auto_backup()
                 last_bk = now
@@ -169,8 +180,11 @@ class SourcesMixin:
                     log.debug(f"calendar deletions skipped: {e}")
                 try:
                     self._reindex_batch()          # passage index catch-up (bounded, thermal-aware)
-                    if getattr(self, "jobs", None) is not None:
+                    # Pruning removes jobs days old: hourly is plenty, and minutely was
+                    # a write transaction every minute of the day for nothing to delete.
+                    if getattr(self, "jobs", None) is not None and now - last_prune >= 3600:
                         self.jobs.prune()
+                        last_prune = now
                 except Exception as e:
                     log.debug(f"reindex/prune skipped: {e}")
                 last_brief = now

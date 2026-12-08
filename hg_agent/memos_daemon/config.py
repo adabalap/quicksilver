@@ -56,6 +56,7 @@ DEFAULT_CONFIG = {
     "captures_corroborate_hours": 72, # how far back a cancellation notice is believed about something still on the list
     "saved_poll_seconds": 60,         # how often things pressed Save on in Medha are collected
     "intake_poll_seconds": 60,        # how often waiting saves and texts get proposals
+    "liveness_seconds": 30,           # how often the agent stamps "alive" (the app calls it down after 210 s)
     "intake_sms_enabled": True,       # read texts beyond bills: bookings, deliveries, texts from people
     "intake_first_look_days": 2,      # the first time, only texts this recent are read
     "intake_model_enabled": True,     # let the model read texts rules cannot settle, and polish proposals

@@ -115,6 +115,12 @@ the database and take effect at once.
 |---|---|---|---|
 | `saved_poll_seconds` | `60` | How often things you pressed **Save** on in Medha's brief are collected into Quicksilver's inbox. Short on purpose: you may open the app straight after pressing it. Medha keeps each save until Quicksilver confirms it has it, so a missed poll delays a save and never loses one. Needs the same **Read your notifications** grant as captures, but not the captures switch in Settings — a save is one notification you chose, not the whole stream. | `60` |
 
+## Liveness
+
+| Setting | Default | What it does | Example |
+|---|---|---|---|
+| `liveness_seconds` | `30` | How often the agent writes its "alive" stamp. The app shows the agent as down after 210 seconds without one, so 30 leaves a wide margin while writing to the phone's storage six times less often than every tick. | `30` |
+
 ## Arrived: proposals for saves and texts
 
 | Setting | Default | What it does | Example |
