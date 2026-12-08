@@ -354,7 +354,8 @@ async function openPulse(silent){
   const needs = [];
   // First: these are things the person pressed Save on, so they are the
   // likeliest of anything here to be wanted right now.
-  if (d.saved_waiting) needs.push(dRow("note","Saved from Medha", d.saved_waiting, "", "saved:"));
+  if (d.saved_waiting) needs.push(dRow("note","Arrived", d.saved_waiting, "", "saved:"));
+  else if (d.arrived_done) needs.push(dRow("note","Done for you", d.arrived_done, "", "saved:"));
   if (d.pending_review) needs.push(dRow("eye","Notes waiting for review", d.pending_review, "", "filter:pending"));
   if (d.errors_current) needs.push(dRow("alert","Couldn't be processed", d.errors_current, "warn", "errors:"));
   if (jb.dead) needs.push(`<div class="drow"><div class="drow-i warn">${svgIcon("stop",17)}</div>
@@ -595,90 +596,6 @@ async function showErrors(){
     body.innerHTML = `<div class="empty"><div class="empty-i">📡</div>
       <div class="empty-t">Couldn't load errors</div></div>`;
   }
-}
-
-// ── Saved from Medha: decide what each capture becomes ───────────────────────
-// The agent copies every Save here verbatim and does nothing else; this is the
-// only place a capture turns into anything. One suggestion is highlighted --
-// a checklist when there are several lines, a note otherwise -- and that is
-// all it is: nothing is applied until a choice is tapped.
-function svSuggest(it){ return (it.lines||0) >= 2 ? "checklist" : "note"; }
-function svCard(it){
-  const sug = svSuggest(it), fp = esc(it.fp);
-  const chip = (as, label) => `<button class="sv-k${as===sug?" sug":""}" data-sv-as="${as}" data-sv-fp="${fp}">${label}</button>`;
-  const when = it.posted_at ? relTime(it.posted_at) : "";
-  return `<div class="sv-card" data-sv="${fp}">
-    <div class="sv-meta">${esc(it.origin||"A notification")}${when?` · ${esc(when)}`:""}</div>
-    <input class="sv-title" value="${esc(it.title||"")}" placeholder="Untitled"
-      aria-label="Title, which you can change before choosing" maxlength="200">
-    ${it.body ? `<div class="sv-body">${esc(it.body)}</div>` : ""}
-    ${it.truncated ? `<div class="sv-cut">Medha kept the first part only — the message was longer.</div>` : ""}
-    <div class="sv-kinds" role="group" aria-label="Save it as">
-      ${chip("note","Note")}
-      ${chip("checklist", it.lines>=2
-          ? `Checklist<span class="sv-k-n">${it.lines} items</span>` : "Checklist")}
-      <label class="sv-k sv-when">Reminder<input type="date"
-        data-sv-date="${fp}" min="${_localISO(new Date())}" aria-label="Remind me on a day you pick"></label>
-      ${chip("task","Task")}
-    </div>
-    <button class="sv-drop" data-sv-as="discard" data-sv-fp="${fp}">Discard</button>
-  </div>`;
-}
-async function showSaved(){
-  let sheet = $("svSheet");
-  if (!sheet){
-    sheet = document.createElement("div");
-    sheet.className = "sheet"; sheet.id = "svSheet";
-    sheet.innerHTML = `<div class="sh-hd">
-      <button class="ibtn" id="svBack" aria-label="Back">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
-      </button><span class="sh-t">Saved from Medha</span></div>
-      <div class="sh-sc" id="svBody"><div class="spinner"></div></div>`;
-    document.body.appendChild(sheet);
-  }
-  sheet.classList.add("on");
-  const body = $("svBody");
-  let r;
-  try { r = await api("/saved"); }
-  catch(e){
-    body.innerHTML = `<div class="empty"><div class="empty-t">Couldn't load your saves</div>
-      <div class="empty-b">${esc(apiWhy(e, "Try again in a moment"))}</div></div>`;
-    return;
-  }
-  if (!r.items.length){
-    body.innerHTML = `<div class="empty"><div class="empty-i">${svgIcon("note",26)}</div>
-      <div class="empty-t">Nothing waiting</div>
-      <div class="empty-b">Open a notification on Medha's brief and tap Save. It arrives here exactly as
-      it was sent, and you choose what it becomes.</div></div>`;
-    return;
-  }
-  body.innerHTML = r.items.map(svCard).join("");
-}
-async function svDecide(fp, as, date){
-  const card = document.querySelector(`.sv-card[data-sv="${CSS.escape(fp)}"]`);
-  const title = card?.querySelector(".sv-title")?.value ?? "";
-  card?.classList.add("busy");
-  let r;
-  try {
-    r = await api(`/saved/${encodeURIComponent(fp)}/decide`,
-                  {method:"POST", body: date ? {as, title, date} : {as, title}});
-  } catch(e){
-    card?.classList.remove("busy");
-    toast(apiWhy(e, "Couldn't save that"), "err");
-    return;
-  }
-  // The toast names what was made, in the same words as the button, so the
-  // person can tell which choice they just made from the toast alone.
-  const said = {note:"Saved as a note", checklist:"Saved as a checklist", task:"Saved as a task",
-                reminder:"Reminder set for "+fuDay(r.date), discard:"Discarded"}[as];
-  toast(said, "ok", {label:"Undo", fn: async ()=>{
-    await api(`/saved/${encodeURIComponent(fp)}/undo`, {method:"POST"}).catch(()=>null);
-    if ($("svSheet")?.classList.contains("on")) await showSaved();
-    if ($("pulseSheet")?.classList.contains("on")) openPulse(true);
-  }});
-  card?.remove();
-  if (!document.querySelector("#svBody .sv-card")) await showSaved();
-  if ($("pulseSheet")?.classList.contains("on")) openPulse(true);
 }
 
 function renderBriefProse(text){

@@ -285,4 +285,28 @@ mark.hl-b{background:rgba(56,189,248,.42);box-shadow:inset 0 -2px 0 rgba(2,132,1
   background:none;cursor:pointer;-webkit-appearance:none;appearance:none}
 .sv-drop{display:block;margin:8px 0 0 auto;background:none;border:none;color:var(--mut);
   font-family:var(--fm);font-size:12px;padding:6px 2px;cursor:pointer}
+/* The agent's proposal: one full-width button saying exactly what it will do
+   ("Add 2 items to Groceries"), and why, under it. Filled, because it is the
+   expected tap; the four kinds below go quiet when it is there. */
+.sv-go{display:block;width:100%;min-height:46px;border:none;border-radius:12px;
+  background:var(--violet);color:var(--on-violet);font-family:var(--fd);font-weight:700;font-size:15px;
+  padding:10px 14px;text-align:left;cursor:pointer}
+.sv-go:active{transform:scale(.98)}
+.sv-why{display:flex;align-items:center;gap:5px;font-family:var(--fb);font-size:12.5px;color:var(--ink2);
+  margin:6px 2px 12px}
+.sv-or{font-family:var(--fm);font-size:11px;color:var(--mut);margin:0 2px 6px}
+.sv-tag{display:inline-block;font-size:11px;padding:0 6px;border-radius:6px;background:var(--prism-soft);
+  color:var(--ink2);margin-left:4px}
+.sv-card.personal{border-left:3px solid var(--violet)}
+/* Done for you: what the agent applied by itself in the last day, each with
+   Undo. A list, not cards -- there is nothing to decide, only to check. */
+.sv-done{border:1px dashed var(--line2);border-radius:14px;padding:10px 12px 8px;margin:0 0 14px}
+.sv-done-h{font-family:var(--fd);font-weight:700;font-size:14px;color:var(--ink);margin-bottom:4px}
+.sv-done-r{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.sv-done-r:first-of-type{border-top:none}
+.sv-done-t{flex:1;min-width:0;font-family:var(--fb);font-size:14px;color:var(--ink)}
+.sv-done-s{font-family:var(--fm);font-size:11px;color:var(--mut);margin-top:2px}
+.sv-undo{flex:none;min-height:36px;min-width:64px;border:1.5px solid var(--line2);background:none;
+  border-radius:10px;color:var(--ink);font-family:var(--fd);font-weight:600;font-size:13px;cursor:pointer}
+.sv-done-n{font-family:var(--fb);font-size:12px;color:var(--mut);margin-top:6px}
 @media (max-width:360px){ .sv-kinds{grid-template-columns:repeat(2,1fr)} }

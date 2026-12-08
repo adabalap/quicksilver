@@ -52,7 +52,7 @@ try:
     st = mf["share_target"]
     check(st["method"] == "POST" and st["enctype"] == "multipart/form-data" and st["params"]["files"][0]["name"] == "media", "the share target accepts files")
     sw = open(os.path.join(here, "static/sw.js")).read()
-    check('method !== "GET"' in sw and "hg-v19" in sw and "handleShare" in sw, "the service worker never caches share-sheet posts")
+    check('method !== "GET"' in sw and "hg-v20" in sw and "handleShare" in sw, "the service worker never caches share-sheet posts")
     ui = open(os.path.join(ROOT, "static/js/91-ui.js")).read() if "ROOT" in globals() else open("static/js/91-ui.js").read()
     check("?note=<id> opens that note (links from Medha's brief and notifications)", 'q.get("note")' in ui and "openDetail(open_)" in ui)
     check("?bill=<id> opens that bill with its Mark as paid button", 'q.get("bill")' in ui and "openBill(bill_)" in ui)
@@ -423,6 +423,41 @@ try:
         pg.evaluate("openDetail('rv1')"); pg.wait_for_timeout(1200)
         check(body.locator(".sumcard").count() == 1, "a long note still gets its summary")
         pg.evaluate("closeOverlays()"); pg.wait_for_timeout(300)
+
+        # ── Arrived: the proposal leads, Done for you can be undone ─────────
+        import json as _json
+        from datetime import datetime as _dt, timezone as _tz
+        c.execute("INSERT INTO notes (id, body, note_type, user_title) VALUES ('grocA', '- [ ] Onion', 'checklist', 'Groceries')")
+        c.execute("INSERT INTO note_state (note_id, status) VALUES ('grocA', 'approved')")
+        c.execute("INSERT INTO saved_captures (fp, origin, title, body, saved_at, source, proposal) VALUES "
+                  "('svA', 'WhatsApp', 'Kalyani', 'Onion\nBanana\nBellam', 2, 'medha', ?)",
+                  (_json.dumps({"kind": "append", "note_id": "grocA", "items": ["Banana", "Bellam"],
+                                "why": "Shares 1 item with Groceries", "by": "rules"}),))
+        c.execute("INSERT INTO reminders (id, note_id, title, datetime_resolved, source) VALUES ('rAuto', ?, 'Train 12728', '2026-12-30T21:05', 'user')", (some,))
+        c.execute("INSERT INTO saved_captures (fp, origin, body, source, proposal, decision, decided_at, made, meta) VALUES "
+                  "('svT', 'IRCTC', 'PNR', 'sms', ?, 'auto', ?, ?, '{}')",
+                  (_json.dumps({"kind": "reminder", "date": "2026-12-30", "title": "Train 12728 at 21:05", "why": "Train booking, Wed 30 Dec"}),
+                   _dt.now(_tz.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"), _json.dumps({"reminders": ["rAuto"]})))
+        c.commit()
+        pg.evaluate("showSaved()"); pg.wait_for_timeout(1000)
+        card = pg.locator('.sv-card[data-sv="svA"]')
+        go = card.locator(".sv-go")
+        check(go.count() == 1 and go.inner_text().strip() == "Add 2 items to Groceries",
+              f"the proposal leads, saying exactly what it will do: {go.all_inner_texts()}")
+        check("Shares 1 item with Groceries" in card.locator(".sv-why").inner_text(), "…with the reason under it")
+        check(card.locator(".sv-k.sug").count() == 0, "…and the plain choices go quiet beside it")
+        check(pg.locator("#svSheet .sh-t").inner_text().strip() == "Arrived", "the sheet is called Arrived")
+        dn = pg.locator(".sv-done .sv-done-r")
+        check(dn.count() == 1 and "Train 12728 at 21:05" in dn.first.inner_text(),
+              "what the agent did by itself is listed under Done for you")
+        go.click(); pg.wait_for_timeout(900)
+        body = c.execute("SELECT body FROM notes WHERE id='grocA'").fetchone()[0]
+        check(body == "- [ ] Onion\n- [ ] Banana\n- [ ] Bellam", f"one tap adds the items to the list: {body!r}")
+        check(pg.locator('.sv-card[data-sv="svA"]').count() == 0, "…and the card leaves")
+        pg.locator('[data-sv-undo="svT"]').click(); pg.wait_for_timeout(900)
+        check(c.execute("SELECT 1 FROM reminders WHERE id='rAuto'").fetchone() is None,
+              "Undo under Done for you removes what the agent made")
+        pg.evaluate("$('svSheet').classList.remove('on')"); pg.wait_for_timeout(200)
 
         # ── reminders: soonest first, one line per bill ──────────────────────
         from datetime import date, timedelta

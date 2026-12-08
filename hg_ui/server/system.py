@@ -64,7 +64,9 @@ APP_VERSION = "1.6.7"      # bump when you ship a user-visible release
 # and a follow-up can be accepted onto a date you pick. 8 = the saved-from-Medha
 # inbox (/api/saved, /decide, /undo). 9 = reminders carry bill_id/bill_due and
 # /api/stats?tz= returns reminders_due, which the tab badges now count.
-API_LEVEL = 9
+# 10 = Arrived: /api/saved items carry proposals and a "done" list; decide
+# takes append and link.
+API_LEVEL = 10
 
 def _build_id() -> str:
     """The build stamp written into static/about.html at packaging time."""

@@ -196,7 +196,9 @@ document.addEventListener("click", async e=>{
   if (t.closest("#errBack")){ $("errSheet").classList.remove("on"); return; }
   if (t.closest("#svBack")){ $("svSheet").classList.remove("on"); return; }
   const svBtn = t.closest("[data-sv-as]");
-  if (svBtn){ await svDecide(svBtn.dataset.svFp, svBtn.dataset.svAs); return; }
+  if (svBtn){ await svDecide(svBtn.dataset.svFp, svBtn.dataset.svAs, svBtn.dataset.svDay, svBtn.dataset.svNote); return; }
+  const svU = t.closest("[data-sv-undo]");
+  if (svU){ svU.disabled = true; await svUndo(svU.dataset.svUndo); return; }
   const calNote = t.closest("[data-cal-note]");
   if (calNote){ $("pulseSheet").classList.remove("on"); await openDetail(calNote.dataset.calNote); return; }
   if (t.closest("#toTop")){ $("mainSc").scrollTo({top:0,behavior:"smooth"}); return; }
