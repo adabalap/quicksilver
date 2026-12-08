@@ -148,10 +148,6 @@ def extract_original(content: str) -> str | None:
     return m.group("body").strip() if m else None
 
 
-def strip_original_block(content: str) -> str:
-    """Remove the whole :original block (used on approval)."""
-    return ORIG_BLOCK_RE.sub("", content).lstrip()
-
 
 # ── Note-block helpers (approved editable body) ───────────────────────────────
 def wrap_note(note_text: str) -> str:
@@ -165,18 +161,12 @@ def extract_note(content: str) -> str | None:
     return m.group("body").strip() if m else None
 
 
-def has_note_block(content: str) -> bool:
-    return bool(NOTE_BLOCK_RE.search(content))
-
 
 # ── Approve-line detection ────────────────────────────────────────────────────
 def is_approved_ticked(content: str) -> bool:
     m = APPROVE_LINE_RE.search(content)
     return bool(m and m.group("mark").lower() == "x")
 
-
-def has_approve_line(content: str) -> bool:
-    return bool(APPROVE_LINE_RE.search(content))
 
 
 # ── The crucial extractor: human text only ────────────────────────────────────

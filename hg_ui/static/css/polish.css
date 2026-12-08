@@ -11,7 +11,6 @@
 :root[data-theme="dark"]{ --mut:#9a95ae; }
 @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]):not([data-theme="dark"]){ --mut:#9a95ae; } }
 .toast.ok{background:var(--ok-bg)}
-.pulse-cell-l{color:var(--mut)}
 .sect{margin:var(--s-5) 0 var(--s-2);color:var(--mut)}
 .dcard{margin-bottom:var(--s-3)}
 .empty-b{font-size:var(--t-md)}

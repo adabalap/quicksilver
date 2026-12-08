@@ -30,16 +30,8 @@
 .pulse-hero{position:relative;border-radius:18px;padding:19px 18px 18px;margin-bottom:14px;
   color:var(--ink);background:var(--card);border:1px solid var(--line);overflow:hidden;
   box-shadow:0 4px 18px -10px rgba(20,20,40,.16)}
-.pulse-hero-top{position:relative;display:flex;align-items:center;gap:10px;margin-bottom:15px}
 .pulse-hero-dot{width:8px;height:8px;border-radius:50%;background:var(--teal,#43AA8B);
   box-shadow:0 0 0 3px color-mix(in srgb,var(--teal,#43AA8B) 22%,transparent)}
-.pulse-hero-l{font-family:var(--fm);font-size:11px;font-weight:700;color:var(--mut);flex:1;letter-spacing:.02em}
-.pulse-grid{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.pulse-cell{background:var(--bg);border:1px solid var(--line);
-  border-radius:12px;padding:11px 13px}
-.pulse-cell-v{font-size:22px;font-weight:800;line-height:1.1;color:var(--ink)}
-.pulse-cell-l{font-family:var(--fm);font-size:11px;font-weight:700;color:#8b8ba3;
-  text-transform:uppercase;letter-spacing:.05em;margin-top:3px}
 /* Dashboard tiles — every destination visible at once, each one tap away.
    A calm 3-across grid that scans in a glance rather than needing a scroll. */
 .dtiles{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-bottom:14px}
@@ -67,11 +59,6 @@
   justify-content:center;font-size:16px;flex-shrink:0}
 .drow-t{flex:1;font-size:14px;font-weight:600}
 .drow-v{font-family:var(--fm);font-size:15px;font-weight:800;color:var(--violet)}
-.thermal-chip{display:inline-flex;align-items:center;gap:5px;font-family:var(--fm);
-  font-size:11px;font-weight:700;padding:3px 10px;border-radius:12px}
-.thermal-chip.cool{background:rgba(74,222,128,.15);color:#7ee2a8}
-.thermal-chip.warm{background:rgba(244,162,97,.2);color:#f4c078}
-.thermal-chip.hot{background:rgba(248,113,113,.22);color:#fca5a5}
 /* calendar events in detail */
 .cal-item{display:flex;align-items:center;gap:11px;padding:11px 13px;border-radius:12px;
   border:1px solid var(--line);margin-bottom:8px;background:var(--soft)}
@@ -92,6 +79,4 @@
   border-top-color:var(--violet);animation:spin .7s linear infinite;margin:22px auto}
 .more-spin{display:flex;justify-content:center;padding:16px 0 28px}
 .more-spin .spinner{margin:0}
-.more-end{text-align:center;color:var(--mut);font-size:12px;
-  font-family:var(--fm);padding:14px 0 30px;opacity:.7}
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}

@@ -383,13 +383,6 @@ def _close(db, row, status: str) -> None:
     db.execute("UPDATE sms_bills SET status=?, body='' WHERE id=?", (status, row["id"]))
 
 
-def mark_paid(db, bill_id: int) -> bool:
-    row = db.execute("SELECT * FROM sms_bills WHERE id=?", (bill_id,)).fetchone()
-    if not row:
-        return False
-    _close(db, row, "paid")
-    return True
-
 
 def scan(db, messages: list, cfg: dict | None = None, now: datetime | None = None, learn=None) -> dict:
     """Parse raw messages; write bills and reminders; close bills that were paid. Returns counts."""

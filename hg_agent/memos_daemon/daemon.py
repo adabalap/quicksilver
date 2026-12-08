@@ -20,7 +20,6 @@ from .embeddings import Embedder
 from .todo_store import TodoStore
 from .qs_client import QuicksilverClient
 from .jobs import JobStore
-from .version import AGENT_VERSION
 from .parts.job_queue import JobQueueMixin
 from .parts.periodic import PeriodicMixin
 from .parts.recovery import RecoveryMixin
@@ -37,8 +36,8 @@ from .parts.sms_source import SmsSourceMixin
 from .parts.brief_source import BriefSourceMixin
 from .parts.captures_source import CapturesSourceMixin
 from .parts.saved_source import SavedSourceMixin
-from .ask_parse import _ASK_MARK, _parse_ask_answer     # re-exported: tests and evalkit import it from here
-from .version import AGENT_VERSION                       # re-exported
+from .ask_parse import _parse_ask_answer  # noqa: F401 -- re-exported: smoke_test and evalkit import it from here
+from .version import AGENT_VERSION  # noqa: F401 -- re-exported
 
 
 class MemosDaemon(JobQueueMixin, PeriodicMixin, RecoveryMixin, CalendarSyncMixin, MediaJobsMixin, AskJobsMixin, SourcesMixin, IndexingMixin, CorpusMixin, DashboardsMixin, TodosMixin, FollowupsMixin, SmsSourceMixin, BriefSourceMixin, CapturesSourceMixin, SavedSourceMixin):

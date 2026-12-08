@@ -28,7 +28,6 @@
    reads, and accents are lifted for contrast on dark rather than reused as-is.
    [data-theme="dark"] is the explicit choice; the media query covers "system"
    (which sets no attribute) without overriding an explicit light choice. */
-:root[data-theme="dark"] .offline-banner,
 :root[data-theme="dark"] [style*="#fff7e8"]{background:#2a2317!important;
   border-bottom-color:#453a22!important;color:var(--ink)!important}
 :root[data-theme="dark"]{
@@ -135,11 +134,6 @@ input,textarea{font-family:inherit}
 .hl-warn{background:color-mix(in srgb,var(--amber,#d97706) 14%,var(--card));border:1px solid color-mix(in srgb,var(--amber,#d97706) 40%,transparent);
   border-radius:12px;padding:11px 13px;font-size:13px;margin:10px 0;line-height:1.45}
 .hl-ok{color:var(--teal)} .hl-bad{color:#c0392b}
-.dg-text{font:500 15px/1.55 var(--fb);color:var(--ink);margin:2px 0 12px}
-.dg-stats{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:6px}
-.dg-stats span{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 12px;font:600 12.5px var(--fb)}
-.dg-li{display:block;width:100%;text-align:left;border:none;background:none;color:var(--ink);padding:9px 2px;
-  border-bottom:1px solid var(--line);font:500 14px var(--fb);cursor:pointer}
 .dup-pair{border:1px solid var(--line);background:var(--card);border-radius:14px;padding:12px;margin-bottom:12px}
 .dup-n{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px}
 .dup-n b{display:block;font:700 14px var(--fd);margin-bottom:3px}
@@ -195,7 +189,6 @@ input,textarea{font-family:inherit}
 .ask-a{font-family:var(--fb);font-size:14.5px;line-height:1.6;color:var(--ink);
   white-space:pre-wrap;overflow-wrap:anywhere}
 .ask-a.err{color:var(--red,#e05252)}
-.ask-src{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .ask-chip{appearance:none;cursor:pointer;border:1px solid var(--line);background:var(--soft);
   border-radius:100px;padding:6px 12px;font-family:var(--fd);font-size:12px;font-weight:600;
   color:var(--violet);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

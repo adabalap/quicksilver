@@ -22,7 +22,7 @@ _WRITE_NOISE = frozenset("""write build make create draft compose prepare genera
     tutorial based notes note treasured saved stored about around using from
     please me can could would some into""".split())
 
-# _keyword_ids OR-matches every word in the query, stopwords included — correct
+# _keyword_ranked OR-matches every word in the query, stopwords included — correct
 # for /api/search, where a human skims the result list and ignores noise. Ask
 # hands the top hits straight to the model as ground truth, so a stopword like
 # "the" pulling in an unrelated note (any question with "the" in it will
@@ -211,7 +211,6 @@ def ask_notes():
     else:
         ret = _retrieve(db, search_text if search_text else None, kw, "ask", time_filter, time_params)
     ranked_ids = ret["ids"]
-    qvec = ret["qvec"]
     rinfo = ret["info"]
 
     # Notes the previous answer relied on stay in play (≤2, most recent turn

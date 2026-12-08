@@ -116,7 +116,7 @@ class IndexingMixin:
         inline (so a small corpus is searchable immediately); the rest continues
         in the background loop."""
         self._publish_embed_active()
-        n = self._reindex_batch(max_seconds=float(self.cfg.get("reindex_boot_seconds", 30)),
+        self._reindex_batch(max_seconds=float(self.cfg.get("reindex_boot_seconds", 30)),
                                 limit=int(self.cfg.get("reindex_boot_limit", 50)))
         p = self.memos.index_progress()
         log.info(f"  🔎 retrieval index: {p['done']}/{p['total']} notes on '{p['model']}'"

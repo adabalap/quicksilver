@@ -90,7 +90,7 @@ def _data_ops(argv):
         for g in groups:
             ids = [r["id"] for r in con.execute(
                 "SELECT id FROM notes WHERE body=? ORDER BY created_at", (g["body"],)).fetchall()]
-            keep, dupes = ids[0], ids[1:]
+            dupes = ids[1:]                       # the oldest copy stays
             for d in dupes:
                 con.execute("DELETE FROM notes WHERE id=?", (d,))  # cascades children
                 removed += 1

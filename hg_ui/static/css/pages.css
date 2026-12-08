@@ -77,9 +77,6 @@
   letter-spacing:0;text-transform:none;line-height:1.35}
 /* Selected row: a soft container tint (Material's selected-list-item) rather
    than colouring every glyph, which keeps the supporting line legible. */
-.mode-act.on{background:color-mix(in srgb, var(--violet) 9%, transparent)}
-.mode-act.on .sa-l{color:var(--violet)}
-.mode-act.on .sa-sub{color:color-mix(in srgb, var(--violet) 58%, var(--mut))}
 .aoff{padding:12px 13px;border-radius:14px;background:var(--card);
   border:1px dashed var(--line2);font-size:13px;color:var(--mut);
   display:flex;align-items:center;gap:8px;flex-wrap:wrap}

@@ -19,7 +19,6 @@ can be swapped for embeddings later behind this same interface.
 
 import re, math
 from collections import Counter, defaultdict
-from .logging_setup import log
 
 _TOKEN_RE = re.compile(r"\w+", re.UNICODE)
 

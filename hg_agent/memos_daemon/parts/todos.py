@@ -84,7 +84,7 @@ class TodosMixin:
             any_change = True
             log.info(f"  ☑ note {name}: '{text}' → {'done' if done else 'undone'} "
                      f"— synced to dashboard")
-            self._patch_checkbox_in_dashboard(text, done, name)
+            self._patch_checkbox_in_dashboard(text, done)
 
         if any_change:
             self._update_todo_dashboard()
@@ -108,8 +108,7 @@ class TodosMixin:
         else:
             log.warning(f"    checkbox: patch to source note {note_name} failed")
 
-    def _patch_checkbox_in_dashboard(self, item_text: str, done: bool,
-                                      source_note_name: str):
+    def _patch_checkbox_in_dashboard(self, item_text: str, done: bool):
         """Tick or untick a checkbox on the TODO dashboard note."""
         if not self.state.todo_id:
             return

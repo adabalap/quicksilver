@@ -43,7 +43,6 @@ Setup (one-time, inside the proot)
         "calendar_client_secret_file": "/root/.config/memos_daemon/client_secret.json"
 """
 
-import json
 import os
 import re
 import threading
@@ -352,7 +351,7 @@ class CalendarClient:
                         self._guard_and_create(
                             item_title, dt, description,
                             note_title, note_summary, note_name,
-                            created, pending, all_day=False
+                            created, pending
                         )
                     except Exception as e:
                         log.warning(f"  📅 calendar: could not build datetime for '{item_title}': {e}")
@@ -398,7 +397,7 @@ class CalendarClient:
             self._guard_and_create(
                 item_title, dt, description,
                 note_title, note_summary, note_name,
-                created, pending, all_day=False
+                created, pending
             )
 
         if pending:
@@ -414,7 +413,7 @@ class CalendarClient:
 
     def _guard_and_create(self, item_title, dt, description,
                            note_title, note_summary, note_name,
-                           created, pending, all_day=False):
+                           created, pending):
         """Lookahead guard + event creation, appending to created or pending."""
         if self._lookahead > 0:
             now_utc = datetime.now(timezone.utc)

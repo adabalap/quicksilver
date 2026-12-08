@@ -1,7 +1,7 @@
 import re, json
 from pathlib import Path
 from .logging_setup import log
-from .prompt import (load_prompt, PROMPT_SCHEMA_VERSION, ASK_SYSTEM_PROMPT,
+from .prompt import (load_prompt, ASK_SYSTEM_PROMPT,
                      CHAT_SYSTEM_PROMPT, WRITE_SYSTEM_PROMPT, STORY_SYSTEM_PROMPT)
 
 

@@ -293,13 +293,6 @@ function _inkFor(paper, target, minS, maxS, dark){
 }
 
 const DOODLE_ACCENTS = ["#FF6B8B","#FFC83D","#3DD6A0","#4DA3FF","#9B7BFF","#FF9F5A"];
-function _shade(hex, amt){
-  const n = parseInt(hex.slice(1),16);
-  const r = Math.max(0,Math.min(255,(n>>16)+amt));
-  const g = Math.max(0,Math.min(255,((n>>8)&255)+amt));
-  const b = Math.max(0,Math.min(255,(n&255)+amt));
-  return "#"+((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1);
-}
 // The inline style for a note card. Every theme gets its colour; Cartoon adds an ink colour and one small
 // sticker (as a CSS variable, drawn by `.card::after` in themes.css, so it sits in the footer corner and can
 // never cover text). The data URI is single-quoted and fully percent-encoded because this string lands inside
@@ -368,7 +361,6 @@ const HL_COL = {"\u2060":"y", "\u2061":"g", "\u2062":"p", "\u2064":"b"};
 const HL_SRC = String.raw`\u2063([\u2060\u2061\u2062\u2064])([\s\S]*?)\u2063\u2063|(?<![=!<>])==\{([ygpb])\}(?![\s=])([\s\S]*?)(?<![\s=])==(?!=)`;
 const HL_RE = new RegExp(HL_SRC, "gu");
 const hlText = (m,c1,t1,c2,t2) => t1!==undefined ? t1 : (t2||"");
-const hlStrip = s => String(s||"").replace(HL_RE, hlText).replace(/[\u2060-\u2064]/g,"");
 function plainPreview(body){
   // Clean text for feed cards: drop #tags, ==highlight== markers, and md syntax.
   return String(body||"")

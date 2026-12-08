@@ -384,11 +384,3 @@ def corroborate(db, cands, now=None, window_h=72, min_overlap=0.6):
     return changed
 
 
-def by_app(db, days=7, now=None):
-    """Counts per app over a window. For the Sources screen: which app is
-    actually producing the stream, so the user can see what they switched on."""
-    now = now or datetime.now()
-    lo = int((now - timedelta(days=days)).timestamp() * 1000)
-    return [(r["label"] or r["pkg"], r["n"]) for r in db.execute(
-        "SELECT COALESCE(NULLIF(label,''), pkg) AS label, pkg, COUNT(*) AS n FROM captures "
-        "WHERE at >= ? GROUP BY 1 ORDER BY n DESC", (lo,))]

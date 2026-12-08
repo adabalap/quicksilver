@@ -61,7 +61,6 @@
   color:#2a2740;white-space:pre;background:none;padding:0}
 .ntext code.ic{font-family:var(--fm);font-size:.88em;background:#f0eff6;
   padding:1px 5px;border-radius:5px;color:#5a4bd0}
-.nfoot{display:flex;justify-content:flex-end;margin-top:12px}
 .ghost{padding:8px 15px;border-radius:15px;background:rgba(255,255,255,.7);
   border:1px solid rgba(29,26,38,.12);font-size:12px;font-weight:700;
   color:var(--ink2);font-family:var(--fm)}
@@ -81,7 +80,6 @@
 .sug-s:last-child{border-bottom:none}
 .sug-sl{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.07em;
   color:var(--mut);font-family:var(--fm);margin-bottom:6px}
-.conf{font-family:var(--fm);font-size:11px;font-weight:700;color:var(--ink2)}
 .rel{display:flex;align-items:center;gap:11px;padding:11px 13px;border-radius:14px;
   border:1px solid var(--line);cursor:pointer;margin-bottom:8px}
 .rel-s{font-family:var(--fm);font-size:11px;font-weight:700;color:var(--violet);
@@ -144,8 +142,6 @@
   border:1.5px solid var(--line);background:var(--card);cursor:pointer;
   font-family:var(--fm);font-size:12.5px;font-weight:600;color:var(--ink2);
   transition:border-color .15s ease, background .15s ease}
-.swb-dot{width:16px;height:16px;border-radius:50%;flex:none;
-  border:1px solid rgba(0,0,0,.08);box-shadow:inset 0 0 0 1px rgba(255,255,255,.4)}
 .swb.on{border-color:var(--violet);background:color-mix(in srgb,var(--violet) 7%,var(--card));color:var(--violet)}
 .swb:active{transform:scale(.96)}
 .set-status{display:flex;align-items:center;gap:8px;font-family:var(--fm);font-size:12px;
@@ -179,8 +175,6 @@
   text-transform:uppercase;letter-spacing:.05em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .detBucket{animation:detslide .22s ease}
 @keyframes detslide{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
-.actbar{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0 6px;justify-content:center;
-  padding-top:16px;border-top:1px solid var(--line)}
 .act{display:inline-flex;align-items:center;gap:6px;min-height:44px;
   padding:0 13px;border-radius:12px;background:var(--bg);
   border:1px solid var(--line);color:var(--ink2);

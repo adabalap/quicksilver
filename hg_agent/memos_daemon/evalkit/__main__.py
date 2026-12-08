@@ -279,6 +279,8 @@ def print_card(card: dict, base: dict | None = None):
     if misses:
         print("   missed: " + "; ".join(f"{r['id']} '{r['q'][:38]}'" for r in misses))
     leaks = [r for r in card["questions"] if r.get("leak")]
+    if leaks:
+        print("   leaked: " + "; ".join(f"{r['id']} '{r['q'][:38]}'" for r in leaks))
     return regress
 
 

@@ -142,5 +142,3 @@ class TodoStore:
         return [v for v in self._data["items"].values()
                 if v.get("note_name") == note_name]
 
-    def pending_count(self) -> int:
-        return sum(1 for v in self._data["items"].values() if not v.get("done"))

@@ -9,7 +9,7 @@ import re
 import time
 import urllib.error
 import urllib.request
-from datetime import date, datetime, time as dtime, timedelta
+from datetime import datetime, time as dtime, timedelta
 
 from . import sms
 

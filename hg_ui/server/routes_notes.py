@@ -13,7 +13,6 @@ from .trash import _trash_put
 @app.route("/api/notes", methods=["GET"])
 def list_notes():
     db = get_db()
-    tag    = request.args.get("tag")
     status = request.args.get("status")
     q      = request.args.get("q", "").strip()
     view   = request.args.get("filter", "")   # ""|archived|hidden

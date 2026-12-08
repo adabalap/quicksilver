@@ -101,4 +101,3 @@ class StateStore:
 
     def stats(self): return self._data["stats"]
 
-    def all_notes(self): return self._data["notes"]

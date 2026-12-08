@@ -20,7 +20,7 @@ Job states:  queued → running → done
                  └────────┤
                           └ fail (attempts ≥ max): dead   (user can retry → queued)
 """
-import json, time, logging, sqlite3
+import json, logging
 from datetime import datetime, timezone, timedelta
 
 log = logging.getLogger("hg.jobs")

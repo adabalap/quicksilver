@@ -291,7 +291,7 @@ class DashboardsMixin:
                 )
                 lines.append("")
                 if terms:
-                    lines.append(f"*Grouped because they share:* "
+                    lines.append("*Grouped because they share:* "
                                  + ", ".join(f"`{t}`" for t in terms))
                     lines.append("")
                 for nm in ordered:

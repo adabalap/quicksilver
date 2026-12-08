@@ -27,8 +27,7 @@ versus what the AI proposes, side by side, before approving. On approval the
 original block is dropped — it has served its purpose and is now noise.
 """
 
-from datetime import datetime, timezone
-from .anchor import (make_anchor, user_text_of, strip_leading_title,
+from .anchor import (make_anchor, strip_leading_title,
                      similarity, wrap_original, wrap_note, display_timestamp)
 
 PRIORITY_BADGE = {"high": "🔴 high", "medium": "🟡 medium", "low": "🟢 low"}

@@ -10,7 +10,7 @@ This file is only the entry point. The server itself lives in the `server/` pack
 one module per area (notes, trash, attachments, search, ask, insights, system …);
 see server/__init__.py for the map. Importing each module registers its routes.
 """
-import os, sys, hashlib, sqlite3          # sqlite3: also part of the compat surface used by tests
+import os, sys, hashlib, sqlite3  # noqa: F401 -- sqlite3: tests reach it as qs.sqlite3
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

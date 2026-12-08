@@ -197,9 +197,6 @@ def _keyword_ranked(db, text, time_filter="", time_params=None):
     seen = set(ids)
     return ids + [i for i in _transcript_hits(db, text, time_filter, vis, time_params) if i not in seen]
 
-def _keyword_ids(db, text, time_filter="", time_params=None):
-    """The SET of keyword-matching ids (see _keyword_ranked for the order)."""
-    return set(_keyword_ranked(db, text, time_filter, time_params))
 
 def _embed_active(db):
     """The model/dim/profile the agent indexed with (settings 'embed_active'),

@@ -52,7 +52,6 @@ def cmd_brief_check(args, cfg):
     import sqlite3, time as _t
     from datetime import datetime
     from . import medha_brief as mb, sms
-    ok = lambda b: "yes" if b else "NO"
     base, tok = (cfg.get("medha_url") or "").strip(), (cfg.get("medha_token") or "").strip()
     print("── settings ──")
     print(f"medha_brief: {cfg.get('medha_brief')}   medha_url: {base or '(blank)'}   medha_token: {'set' if tok else 'MISSING'}")
@@ -389,7 +388,7 @@ def cmd_backfill_embeddings(args, cfg):
     """
     from .embeddings import Embedder
     from .qs_client import QuicksilverClient
-    import json as _j, sqlite3 as _s3
+    import sqlite3 as _s3
 
     if cfg.get("backend", "quicksilver") != "quicksilver":
         print("backfill supports the quicksilver backend only.")
