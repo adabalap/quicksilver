@@ -88,8 +88,8 @@ def pulse():
     # after an update the table may not exist until init_db has run, and the
     # dashboard is the one screen that must never fail to open.
     try:
-        from .saved import _waiting_sql, _has_intake, _auto_cut
-        digest["saved_waiting"] = len(db.execute(_waiting_sql(db)).fetchall())
+        from .saved import waiting_count, _has_intake, _auto_cut
+        digest["saved_waiting"] = waiting_count(db)
         digest["arrived_done"] = 0
         if _has_intake(db):
             digest["arrived_done"] = db.execute("SELECT COUNT(*) FROM saved_captures WHERE decision='auto' "

@@ -153,16 +153,23 @@ def _item(db, r):
     return it
 
 
-def _waiting_sql(db):
+def _waiting_where(db):
     # An SMS row with no proposal yet is still being read (the model looks at it
     # when the phone is cool). It is not shown: an inbox of unread texts with no
     # suggestion is exactly the noise this feature exists to remove.
     if _has_intake(db):
-        return ("SELECT * FROM saved_captures WHERE decision IS NULL "
-                "AND (source='medha' OR proposal IS NOT NULL) "
-                "ORDER BY COALESCE(saved_at, 0) DESC, created_at DESC LIMIT 100")
-    return ("SELECT * FROM saved_captures WHERE decision IS NULL "
+        return "decision IS NULL AND (source='medha' OR proposal IS NOT NULL)"
+    return "decision IS NULL"
+
+
+def _waiting_sql(db):
+    return (f"SELECT * FROM saved_captures WHERE {_waiting_where(db)} "
             "ORDER BY COALESCE(saved_at, 0) DESC, created_at DESC LIMIT 100")
+
+
+def waiting_count(db):
+    """What the inbox would show, counted in SQL rather than by loading the rows."""
+    return db.execute(f"SELECT COUNT(*) FROM saved_captures WHERE {_waiting_where(db)}").fetchone()[0]
 
 
 def _auto_cut():
