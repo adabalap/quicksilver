@@ -155,6 +155,10 @@ class SourcesMixin:
                 except Exception as e:
                     log.debug(f"saved source skipped: {e}")
                 try:
+                    self._maybe_intake()
+                except Exception as e:
+                    log.debug(f"intake skipped: {e}")
+                try:
                     self._maybe_medha_brief()
                 except Exception as e:
                     log.debug(f"medha brief skipped: {e}")

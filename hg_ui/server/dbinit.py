@@ -400,6 +400,15 @@ def init_db():
                 except Exception as e: log.warning(f"sms table setup skipped: {e}")
             try: db.execute("ALTER TABLE sms_bills ADD COLUMN body TEXT NOT NULL DEFAULT ''")
             except Exception: pass
+            # Intake columns on the saved inbox (see schema.sql). Added one by one so
+            # a database that already has some of them still gains the rest.
+            for _ddl in ("ALTER TABLE saved_captures ADD COLUMN source TEXT NOT NULL DEFAULT 'medha'",
+                         "ALTER TABLE saved_captures ADD COLUMN meta TEXT NOT NULL DEFAULT '{}'",
+                         "ALTER TABLE saved_captures ADD COLUMN proposal TEXT",
+                         "ALTER TABLE saved_captures ADD COLUMN proposed_at TEXT",
+                         "ALTER TABLE saved_captures ADD COLUMN made TEXT NOT NULL DEFAULT '{}'"):
+                try: db.execute(_ddl)
+                except Exception: pass
             # The v1.4 spend tables are gone. Take their reminders with them and reset the agent's watermark so the
             # bills are read again with the stricter rules.
             try:

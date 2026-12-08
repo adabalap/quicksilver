@@ -115,6 +115,17 @@ the database and take effect at once.
 |---|---|---|---|
 | `saved_poll_seconds` | `60` | How often things you pressed **Save** on in Medha's brief are collected into Quicksilver's inbox. Short on purpose: you may open the app straight after pressing it. Medha keeps each save until Quicksilver confirms it has it, so a missed poll delays a save and never loses one. Needs the same **Read your notifications** grant as captures, but not the captures switch in Settings — a save is one notification you chose, not the whole stream. | `60` |
 
+## Arrived: proposals for saves and texts
+
+| Setting | Default | What it does | Example |
+|---|---|---|---|
+| `intake_poll_seconds` | `60` | How often the agent writes a proposal for each waiting save or text, asks the model about texts rules could not settle, and clears message text it no longer needs. | `60` |
+| `intake_sms_enabled` | `true` | Read texts beyond bills when SMS is switched on in Settings. Bookings and deliveries from businesses are applied as reminders when every detail is recognised, and listed under **Done for you** with Undo; texts from people are only ever proposed. OTPs, promotions and payment alerts are never kept. Off leaves the bill scan exactly as it was. | `true` |
+| `intake_first_look_days` | `2` | The first time texts are read, only messages this recent are looked at, so switching it on does not fill the inbox with last month. | `2` |
+| `intake_model_enabled` | `true` | Let the model polish proposals (a better title, a date it understood) and read texts that no rule recognised. Skipped while the phone is hot; proposals by rules are there either way. | `true` |
+| `intake_model_per_tick` | `2` | At most this many model calls per intake pass. | `2` |
+| `intake_model_tokens` | `80` | Output cap for each of those calls. A proposal is a short JSON object. | `80` |
+
 ## What enrichment does to a note
 
 | Setting | Default | What it does | Example |

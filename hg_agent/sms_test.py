@@ -275,6 +275,8 @@ d._maybe_sms()
 st = json.loads(setting("sms_status") or "{}")
 check("switched on: reads, records, reports ok", st.get("state") == "ok" and st.get("added", 0) >= 2 and calls["n"] >= 1, str(st))
 check("watermark saved", int(float(setting("sms_watermark") or 0)) > 0)
+check("the same read is handed to intake, which records how far it has looked",
+      float(setting("intake_sms_since") or 0) > 0, setting("intake_sms_since"))
 check("the app is told something changed", calls.get("pushed") == 1)
 n_before = calls["n"]
 d._maybe_sms()
@@ -286,6 +288,15 @@ rows_now = db.execute("SELECT COUNT(*) FROM sms_bills").fetchone()[0]
 db.execute("UPDATE settings SET value='0' WHERE key='sms_last_poll'"); db.commit()
 d._maybe_sms()
 check("repeat reads are idempotent", db.execute("SELECT COUNT(*) FROM sms_bills").fetchone()[0] == rows_now)
+
+from memos_daemon import intake as _intake
+_real_take = _intake.take_sms
+_intake.take_sms = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("intake broke"))
+sms.forget_all(db); db.execute("INSERT OR REPLACE INTO settings (key,value) VALUES ('sms_last_poll','0')"); db.commit()
+d._maybe_sms()
+check("a failure in intake never costs a bill", db.execute("SELECT COUNT(*) FROM sms_bills").fetchone()[0] >= 2
+      and json.loads(setting("sms_status")).get("state") == "ok", setting("sms_status"))
+_intake.take_sms = _real_take
 
 for mode, want in (("missing", "no_termux_api"), ("denied", "no_permission"), ("garbage", "error")):
     calls["mode"] = mode

@@ -88,10 +88,15 @@ def pulse():
     # after an update the table may not exist until init_db has run, and the
     # dashboard is the one screen that must never fail to open.
     try:
-        digest["saved_waiting"] = db.execute(
-            "SELECT COUNT(*) FROM saved_captures WHERE decision IS NULL").fetchone()[0]
+        from .saved import _waiting_sql, _has_intake, _auto_cut
+        digest["saved_waiting"] = len(db.execute(_waiting_sql(db)).fetchall())
+        digest["arrived_done"] = 0
+        if _has_intake(db):
+            digest["arrived_done"] = db.execute("SELECT COUNT(*) FROM saved_captures WHERE decision='auto' "
+                                                "AND decided_at >= ?", (_auto_cut(),)).fetchone()[0]
     except sqlite3.OperationalError:
         digest["saved_waiting"] = 0
+        digest["arrived_done"] = 0
     top_tags = [dict(r) for r in db.execute(
         f"SELECT t.tag, COUNT(*) c FROM tags t JOIN notes n ON n.id=t.note_id "
         f"WHERE n.created_at >= {week} GROUP BY t.tag ORDER BY c DESC LIMIT 5").fetchall()]

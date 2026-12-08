@@ -208,7 +208,7 @@ check("heartbeat is stored for the dashboard", err is None and setting("agent_he
 # ── queue housekeeping ───────────────────────────────────────────────────────
 section("queue housekeeping")
 for nm in ("_jobs_tick", "_rescue_stuck_force", "_promote_stranded_dirty", "_enqueue_changed_since_watermark",
-           "_enqueue_stale_ask_requests", "_media_scan"):
+           "_enqueue_stale_ask_requests", "_media_scan", "_maybe_intake"):
     fn = getattr(d, nm)
     _, err = run(nm, fn)
     check(f"{nm} runs without raising", err is None, err)

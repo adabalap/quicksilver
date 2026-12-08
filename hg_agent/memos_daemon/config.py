@@ -55,6 +55,12 @@ DEFAULT_CONFIG = {
     "captures_max_pages": 20,         # a bound on one drain; the backlog is drained over several polls
     "captures_corroborate_hours": 72, # how far back a cancellation notice is believed about something still on the list
     "saved_poll_seconds": 60,         # how often things pressed Save on in Medha are collected
+    "intake_poll_seconds": 60,        # how often waiting saves and texts get proposals
+    "intake_sms_enabled": True,       # read texts beyond bills: bookings, deliveries, texts from people
+    "intake_first_look_days": 2,      # the first time, only texts this recent are read
+    "intake_model_enabled": True,     # let the model read texts rules cannot settle, and polish proposals
+    "intake_model_per_tick": 2,       # at most this many model calls per pass
+    "intake_model_tokens": 80,        # a proposal is a short JSON object
     "sms_enabled": True,              # the SMS source is available (it still stays off until switched on in Settings)
     "sms_command": "termux-sms-list", # path to the Termux:API command (works only where Termux binaries run)
     "sms_file": "",                   # OR a JSON file kept fresh by bin/sms-bridge.sh in native Termux (use this inside Fedora/proot)

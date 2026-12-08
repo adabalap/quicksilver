@@ -1,4 +1,12 @@
-"""Saved from Medha: the inbox where a capture becomes whatever you choose.
+"""Arrived: the inbox where anything from outside becomes whatever you choose.
+
+Two sources feed it: a Save pressed on Medha's brief (source 'medha') and a
+text message the agent read (source 'sms'). For each one the agent writes a
+PROPOSAL -- what it thinks this should become, given the notes you already
+have -- and the app opens the card with that proposal selected. Nothing is
+applied until you tap, except the narrow kinds the agent applies itself
+(decision 'auto': bills, bookings, deliveries), which are listed under "Done
+for you" with Undo.
 
 The agent copies each Save into `saved_captures` verbatim and stops. Nothing
 here runs until a person picks what it is, and the pick is honoured exactly:
@@ -7,6 +15,9 @@ here runs until a person picks what it is, and the pick is honoured exactly:
     checklist  one item per line, by the same rule as pasting a list
     reminder   a note plus a reminder on the day you choose
     task       a note plus one open task
+    append     the lines are added to a note you already have (a checklist
+               gains items it does not already hold; a text note gains the text)
+    link       a note, linked to an existing one it belongs with
     discard    nothing is created; the capture leaves the inbox
 
 THE CHOICE IS ENFORCED, NOT JUST RECORDED
@@ -29,16 +40,21 @@ this feature does not create notes at all.
 UNDO puts the capture back in the inbox and removes what was created. A
 choice that cannot be taken back is one people stop making quickly.
 """
+import json
 import re
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from flask import jsonify, request
 
 from .core import _broadcast, _hash, _nanoid, _now, app, get_db, log
 from .notes_common import _note_row
 
-KINDS = ("note", "checklist", "reminder", "task", "discard")
+KINDS = ("note", "checklist", "reminder", "task", "append", "link", "discard")
+PROPOSABLE = ("note", "checklist", "reminder", "task", "append", "link")
+
+# How long an automatic action stays under "Done for you" with its Undo.
+AUTO_SHOWN_HOURS = 24
 
 # The app's own rule for turning lines into items -- addChecklistLines in
 # 99-boot.js. Kept identical so a saved list behaves like a pasted one: an
@@ -59,21 +75,117 @@ def _row(db, fp):
     return db.execute("SELECT * FROM saved_captures WHERE fp=?", (fp,)).fetchone()
 
 
-def _item(r):
-    return {"fp": r["fp"], "origin": r["origin"], "title": r["title"], "body": r["body"],
-            "posted_at": r["posted_at"], "saved_at": r["saved_at"],
-            "truncated": bool(r["truncated"]),
-            "lines": len(checklist_items(r["body"]))}
+def _has_intake(db):
+    """Whether the intake columns exist. False only between an update and the
+    restart that migrates, when the inbox behaves exactly as it used to."""
+    return "proposal" in {c[1] for c in db.execute("PRAGMA table_info(saved_captures)")}
+
+
+def _json(raw, default):
+    try:
+        v = json.loads(raw) if raw else default
+        return v if isinstance(v, type(default)) else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _note_title(db, nid):
+    r = db.execute("SELECT n.user_title, n.body, (SELECT title FROM enrichments e WHERE e.note_id=n.id "
+                   "ORDER BY enriched_at DESC, rowid DESC LIMIT 1) t FROM notes n WHERE n.id=?", (nid,)).fetchone()
+    if not r:
+        return None
+    return (r["user_title"] or r["t"] or (r["body"] or "").strip().split("\n", 1)[0][:60] or "Untitled").strip()
+
+
+def _proposal(db, r):
+    """The agent's proposal, checked against the database as it is NOW.
+
+    A proposal can go stale: the note it wanted to add to may have been
+    deleted since. Rather than offer a button that fails, a stale target is
+    dropped and the proposal falls back to the kind it would have been
+    without one. Anything malformed is dropped entirely -- the card then
+    shows the plain choices, which is what an older agent gives anyway."""
+    if "proposal" not in r.keys():
+        return None
+    p = _json(r["proposal"], {})
+    kind = p.get("kind")
+    if kind not in PROPOSABLE:
+        return None
+    out = {"kind": kind, "by": p.get("by") if p.get("by") in ("rules", "model") else "rules"}
+    t = p.get("title")
+    if isinstance(t, str) and t.strip():
+        out["title"] = t.strip()[:200]
+    w = p.get("why")
+    if isinstance(w, str) and w.strip():
+        out["why"] = w.strip()[:160]
+    d = p.get("date")
+    if isinstance(d, str):
+        try:
+            datetime.strptime(d, "%Y-%m-%d")
+            out["date"] = d
+        except ValueError:
+            pass
+    if kind in ("append", "link"):
+        nid = p.get("note_id")
+        title = _note_title(db, nid) if isinstance(nid, str) else None
+        if not title:
+            out["kind"] = "checklist" if kind == "append" and len(checklist_items(r["body"])) >= 2 else "note"
+        else:
+            out["note_id"], out["note_title"] = nid, title
+    if out["kind"] == "reminder" and "date" not in out:
+        out["kind"] = "note"
+    items = p.get("items")
+    if out["kind"] == "append" and isinstance(items, list):
+        out["items"] = [str(x)[:300] for x in items if isinstance(x, (str, int, float))][:100]
+    return out
+
+
+def _item(db, r):
+    it = {"fp": r["fp"], "origin": r["origin"], "title": r["title"], "body": r["body"],
+          "posted_at": r["posted_at"], "saved_at": r["saved_at"],
+          "truncated": bool(r["truncated"]),
+          "lines": len(checklist_items(r["body"]))}
+    if "source" in r.keys():
+        it["source"] = r["source"] or "medha"
+        meta = _json(r["meta"], {})
+        it["meta"] = {k: meta[k] for k in ("package", "conversation", "category", "links", "sender", "personal", "class")
+                      if k in meta}
+        it["proposal"] = _proposal(db, r)
+    return it
+
+
+def _waiting_sql(db):
+    # An SMS row with no proposal yet is still being read (the model looks at it
+    # when the phone is cool). It is not shown: an inbox of unread texts with no
+    # suggestion is exactly the noise this feature exists to remove.
+    if _has_intake(db):
+        return ("SELECT * FROM saved_captures WHERE decision IS NULL "
+                "AND (source='medha' OR proposal IS NOT NULL) "
+                "ORDER BY COALESCE(saved_at, 0) DESC, created_at DESC LIMIT 100")
+    return ("SELECT * FROM saved_captures WHERE decision IS NULL "
+            "ORDER BY COALESCE(saved_at, 0) DESC, created_at DESC LIMIT 100")
+
+
+def _auto_cut():
+    return (datetime.now(timezone.utc) - timedelta(hours=AUTO_SHOWN_HOURS)).strftime("%Y-%m-%dT%H:%M:%S")
 
 
 @app.route("/api/saved", methods=["GET"])
 def list_saved():
     db = get_db()
     if not _table_ready(db):
-        return jsonify({"items": [], "count": 0})
-    rows = db.execute("SELECT * FROM saved_captures WHERE decision IS NULL "
-                      "ORDER BY COALESCE(saved_at, 0) DESC, created_at DESC LIMIT 100").fetchall()
-    return jsonify({"items": [_item(r) for r in rows], "count": len(rows)})
+        return jsonify({"items": [], "count": 0, "done": []})
+    rows = db.execute(_waiting_sql(db)).fetchall()
+    done = []
+    if _has_intake(db):
+        for r in db.execute("SELECT * FROM saved_captures WHERE decision='auto' AND decided_at >= ? "
+                            "ORDER BY decided_at DESC LIMIT 50", (_auto_cut(),)).fetchall():
+            p = _json(r["proposal"], {})
+            done.append({"fp": r["fp"], "origin": r["origin"], "source": r["source"],
+                         "title": (p.get("title") or r["title"] or "").strip()[:200],
+                         "why": (p.get("why") or "")[:160], "date": p.get("date"),
+                         "decided_at": r["decided_at"]})
+    return jsonify({"items": [_item(db, r) for r in rows], "count": len(rows), "done": done})
 
 
 def _create(db, body, title, note_type, no_actions, no_reminders):
@@ -122,9 +234,44 @@ def decide_saved(fp):
             return jsonify({"error": "bad_date", "message": "Pick a day for the reminder."}), 400
     if kind == "task" and not title:
         return jsonify({"error": "no_title", "message": "Give the task a name."}), 400
+    target = None
+    if kind in ("append", "link"):
+        if not _has_intake(db):
+            return jsonify({"error": "not_ready", "message": "Restart hg_ui to finish updating."}), 409
+        tid = data.get("note_id")
+        target = db.execute("SELECT * FROM notes WHERE id=?", (tid,)).fetchone() if isinstance(tid, str) else None
+        if not target:
+            return jsonify({"error": "no_target", "message": "That note is no longer here. Choose another way to save it."}), 404
 
     nid = None
-    if kind != "discard":
+    made = {}
+    if kind == "append":
+        nid = target["id"]
+        before = target["body"] or ""
+        if target["note_type"] == "checklist":
+            have = {t.lower() for t in checklist_items(before)}
+            new = [t for t in (checklist_items(body) or ([title] if title else [])) if t.lower() not in have]
+            add = "\n".join(f"- [ ] {t}" for t in dict.fromkeys(new))
+        else:
+            add = body if body.strip() else title
+        after = (before.rstrip("\n") + "\n" + add) if (add and before.strip()) else (before + add)
+        db.execute("UPDATE notes SET body=? WHERE id=?", (after, nid))
+        # The same state change an edit makes (routes_notes.update_note): a
+        # checklist gaining items keeps its status, so adding groceries never
+        # sends it back through the agent; a text note becomes 'dirty', which
+        # the agent picks up on its normal schedule.
+        if target["note_type"] != "checklist":
+            db.execute("UPDATE note_state SET status='dirty', body_hash=? WHERE note_id=?", (_hash(after), nid))
+        else:
+            db.execute("UPDATE note_state SET body_hash=? WHERE note_id=?", (_hash(after), nid))
+        made = {"append": {"note_id": nid, "before": before, "after": after}}
+    elif kind == "link":
+        if not body.strip():
+            body, title = title, ""
+        nid = _create(db, body, title, "text", no_actions=True, no_reminders=True)
+        db.execute("INSERT OR IGNORE INTO backlinks (src_id, dst_id) VALUES (?,?)", (nid, target["id"]))
+        made = {"link": {"note_id": nid, "target": target["id"]}}
+    elif kind != "discard":
         # A title-only capture ("Pick up the dry cleaning") has no body. Rather
         # than a note whose title and body are the same words, the words become
         # the body and the title is left to be derived from it.
@@ -146,14 +293,20 @@ def decide_saved(fp):
         else:
             nid = _create(db, body, title, "text", no_actions=True, no_reminders=True)
 
-    db.execute("UPDATE saved_captures SET decision=?, note_id=?, decided_at=? WHERE fp=?",
-               ("discarded" if kind == "discard" else kind, nid, _now(), fp))
+    if _has_intake(db):
+        db.execute("UPDATE saved_captures SET decision=?, note_id=?, decided_at=?, made=? WHERE fp=?",
+                   ("discarded" if kind == "discard" else kind, nid, _now(), json.dumps(made), fp))
+    else:
+        db.execute("UPDATE saved_captures SET decision=?, note_id=?, decided_at=? WHERE fp=?",
+                   ("discarded" if kind == "discard" else kind, nid, _now(), fp))
     db.commit()
     if nid:
-        _broadcast("note_created", _note_row(db.execute("SELECT * FROM notes WHERE id=?", (nid,)).fetchone()))
+        ev = "note_updated" if kind == "append" else "note_created"
+        _broadcast(ev, _note_row(db.execute("SELECT * FROM notes WHERE id=?", (nid,)).fetchone()))
     _broadcast("saved_changed", {"fp": fp})
     log.info(f"saved capture {fp[:8]} -> {kind}" + (f" ({nid})" if nid else ""))
-    return jsonify({"ok": True, "as": kind, "note_id": nid, "date": date or None})
+    return jsonify({"ok": True, "as": kind, "note_id": nid, "date": date or None,
+                    "note_title": _note_title(db, nid) if kind == "append" else None})
 
 
 @app.route("/api/saved/<fp>/undo", methods=["POST"])
@@ -173,11 +326,43 @@ def undo_saved(fp):
         return jsonify({"error": "gone"}), 404
     if r["decision"] is None:
         return jsonify({"ok": True, "already": True})
-    if r["note_id"]:
+    made = _json(r["made"], {}) if "made" in r.keys() else {}
+    deleted = updated = None
+    if r["decision"] == "append":
+        # Put the note back exactly as it was -- but only if nobody has edited it
+        # since. Overwriting a later edit to undo an earlier append would lose
+        # the person's own words, which is worse than keeping the added lines.
+        a = made.get("append") or {}
+        cur = db.execute("SELECT body FROM notes WHERE id=?", (a.get("note_id"),)).fetchone()
+        if cur is not None:
+            if cur["body"] != a.get("after"):
+                return jsonify({"error": "edited", "message": "That note has changed since, so the lines were left in."}), 409
+            db.execute("UPDATE notes SET body=? WHERE id=?", (a.get("before", ""), a["note_id"]))
+            updated = a["note_id"]
+    elif r["decision"] == "auto":
+        # What the agent made by itself: its reminders. They live on a shared
+        # note (the one bills use), which stays. The row is marked so the agent
+        # stops applying this kind from this sender without asking.
+        for rid in made.get("reminders") or []:
+            db.execute("DELETE FROM reminders WHERE id=?", (rid,))
+        meta = _json(r["meta"], {})
+        meta["auto_undone"] = 1
+        db.execute("UPDATE saved_captures SET meta=? WHERE fp=?", (json.dumps(meta), fp))
+    elif r["note_id"]:
         db.execute("DELETE FROM notes WHERE id=?", (r["note_id"],))
-    db.execute("UPDATE saved_captures SET decision=NULL, note_id=NULL, decided_at=NULL WHERE fp=?", (fp,))
+        deleted = r["note_id"]
+    if "made" in r.keys() and r["source"] == "sms" and not (r["body"] or "").strip():
+        # The text of an SMS is not kept once it has been dealt with. With
+        # nothing left to decide on, the row goes rather than returning empty.
+        db.execute("DELETE FROM saved_captures WHERE fp=?", (fp,))
+    elif "made" in r.keys():
+        db.execute("UPDATE saved_captures SET decision=NULL, note_id=NULL, decided_at=NULL, made='{}' WHERE fp=?", (fp,))
+    else:
+        db.execute("UPDATE saved_captures SET decision=NULL, note_id=NULL, decided_at=NULL WHERE fp=?", (fp,))
     db.commit()
-    if r["note_id"]:
-        _broadcast("note_deleted", {"id": r["note_id"]})
+    if deleted:
+        _broadcast("note_deleted", {"id": deleted})
+    if updated:
+        _broadcast("note_updated", _note_row(db.execute("SELECT * FROM notes WHERE id=?", (updated,)).fetchone()))
     _broadcast("saved_changed", {"fp": fp})
     return jsonify({"ok": True})

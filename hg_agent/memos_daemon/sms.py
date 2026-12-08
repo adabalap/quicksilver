@@ -464,6 +464,8 @@ def scan(db, messages: list, cfg: dict | None = None, now: datetime | None = Non
 def forget_all(db) -> None:
     """Remove everything derived from messages: bills, their reminders, and the sync state."""
     ensure(db)
+    from . import intake                      # here, not at the top: intake imports this module
+    intake.forget(db)
     for r in db.execute("SELECT reminder_ids FROM sms_bills").fetchall():
         for rid in json.loads(r["reminder_ids"] or "[]"):
             db.execute("DELETE FROM reminders WHERE id=?", (rid,))

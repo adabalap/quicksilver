@@ -343,7 +343,16 @@ CREATE TABLE IF NOT EXISTS saved_captures (
     decision    TEXT,                       -- NULL = waiting; see server/saved.py
     note_id     TEXT REFERENCES notes(id) ON DELETE SET NULL,
     decided_at  TEXT,
-    created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    -- Intake (one path for everything that arrives). The agent writes source,
+    -- meta and proposal; the app writes decision, except 'auto', which is the
+    -- agent applying a narrow, reversible kind by itself. `made` records what a
+    -- decision created or changed, so Undo can take exactly that back.
+    source      TEXT NOT NULL DEFAULT 'medha',   -- 'medha' | 'sms'
+    meta        TEXT NOT NULL DEFAULT '{}',      -- JSON: package, conversation, category, links, sender, class
+    proposal    TEXT,                            -- JSON from the agent; NULL = not looked at yet
+    proposed_at TEXT,
+    made        TEXT NOT NULL DEFAULT '{}'       -- JSON: reminders created, a note's body before an append
 );
 CREATE INDEX IF NOT EXISTS idx_saved_captures_waiting ON saved_captures(decision, saved_at);
 

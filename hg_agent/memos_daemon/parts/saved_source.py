@@ -16,10 +16,13 @@ from, and the status says so rather than going quiet.
 """
 import json
 import time
+from datetime import datetime
 
 from ..logging_setup import log
-from .. import sms
+from ..engine import _cfg_bool
+from .. import intake
 from .. import saved as sv
+from .. import sms
 
 
 class SavedSourceMixin:
@@ -63,3 +66,36 @@ class SavedSourceMixin:
             self._saved_status(db, "ok", f"{out['stored']} new", stored=out["stored"])
         else:
             self._saved_status(db, "ok", "nothing new")
+
+    def _maybe_intake(self):
+        """Proposals for what is waiting, the model's reading of texts rules could not settle, and retention.
+
+        Every pass is cheap when nothing waits. The model is asked about at most `intake_model_per_tick` items, and
+        not at all while the phone is hot: proposals by rules are already there, so a hot phone costs only polish."""
+        if getattr(self, "_backend", "quicksilver") != "quicksilver":
+            return
+        now_t = time.time()
+        if now_t - getattr(self, "_intake_last", 0.0) < int(self.cfg.get("intake_poll_seconds", 60)):
+            return                                   # in memory: a pass that is not due touches no database
+        self._intake_last = now_t
+        db = self.memos._db()
+        if not intake.columns_ready(db):
+            return                                   # the app has not restarted since the update: nothing to write to
+        draft = None
+        if getattr(self, "gemma", None) is not None and _cfg_bool(self.cfg.get("intake_model_enabled"), True):
+            try:
+                t = self.thermal.read_celsius()
+                hot = t is not None and t >= self.cfg.get("thermal_hot_celsius", 47)
+            except Exception:
+                hot = False
+            if not hot:
+                cap = int(self.cfg.get("intake_model_tokens", 80))
+                draft = lambda p: self.gemma.complete(p, max_tokens=cap)
+        budget = int(self.cfg.get("intake_model_per_tick", 2))
+        now = datetime.now()
+        made = intake.propose_waiting(db, now, draft=draft, model_budget=budget)
+        judged = intake.judge_waiting(db, now, draft, budget=max(0, budget - min(made, budget)))
+        kept = intake.housekeep(db)
+        if made or judged or kept["cleared"] or kept["expired"]:
+            log.info(f"  📥 intake: {made} proposed, {judged} read by the model, "
+                     f"{kept['cleared']} texts cleared, {kept['expired']} expired")

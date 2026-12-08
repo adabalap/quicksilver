@@ -9,6 +9,7 @@ from datetime import datetime
 from ..logging_setup import log
 from ..engine import _cfg_bool
 from .. import sms
+from .. import intake
 
 
 class SmsSourceMixin:
@@ -137,6 +138,24 @@ class SmsSourceMixin:
             self._sms_status(db, "error", f"{type(e).__name__}: {e}"[:200])
             log.warning(f"  💬 SMS scan failed: {e}")
             return
+        # Everything that is not a bill: bookings, deliveries, texts from people. Separate from the bill scan so a
+        # problem here never costs a bill reminder; intake_sms_enabled turns it off.
+        if _cfg_bool(self.cfg.get("intake_sms_enabled"), True):
+            try:
+                ist = intake.take_sms(db, msgs, datetime.now(),
+                                      {"first_look_days": int(self.cfg.get("intake_first_look_days", 2))})
+                if ist["auto"] or ist["proposed"] or ist["settled"]:
+                    log.info(f"  📨 messages: {ist['auto']} done for you, {ist['proposed']} to decide, "
+                             f"{ist['settled']} settled")
+                if ist["auto"]:
+                    try:
+                        self._create_calendar_from_db(sms.host_note(db), db, user_only=True)
+                        db.commit()
+                    except Exception as e:
+                        log.debug(f"  📨 booking reminders not sent to the calendar: {e}")
+            except Exception as e:
+                db.rollback()
+                log.warning(f"  📨 message intake failed: {e}")
         age = getattr(self, "_sms_file_age", None)
         if (self.cfg.get("sms_file") or "").strip() and age is not None and age > 1800:
             self._sms_status(db, "error", f"The SMS bridge in Termux last wrote {int(age // 60)} minutes ago. Is it still running?")

@@ -5,6 +5,7 @@ reminders per bill (two days before and on the day, 09:00). This module lists op
 paid, and holds scan-now and forget-everything. The text of a bill message is kept only on that bill's reminders, and is cleared when the bill is paid.
 """
 import json
+import sqlite3
 from datetime import datetime, timedelta
 
 from flask import jsonify, request
@@ -152,13 +153,23 @@ def sms_forget():
         for rid in json.loads(r["reminder_ids"] or "[]"):
             db.execute("DELETE FROM reminders WHERE id=?", (rid,))
     db.execute("DELETE FROM sms_bills")
+    # Everything intake kept from messages too: bookings, deliveries and texts
+    # waiting for a decision, and the reminders it made for them. Forget means
+    # nothing read from your messages is left, not only the bills.
+    try:
+        for r in db.execute("SELECT made FROM saved_captures WHERE source='sms'").fetchall():
+            for rid in (json.loads(r["made"] or "{}").get("reminders") or []):
+                db.execute("DELETE FROM reminders WHERE id=?", (rid,))
+        db.execute("DELETE FROM saved_captures WHERE source='sms'")
+    except sqlite3.OperationalError:
+        pass                                  # before the restart that adds the intake columns
     host = _setting(db, "sms_host_note", "")
     if host:
         left = db.execute("SELECT COUNT(*) FROM reminders WHERE note_id=?", (host,)).fetchone()[0]
         if not left:
             db.execute("DELETE FROM notes WHERE id=? AND protected=1 AND enrich_optout=1", (host,))
             db.execute("DELETE FROM settings WHERE key='sms_host_note'")
-    for k in ("sms_watermark", "sms_status", "sms_last_poll", "sms_scan_requested"):
+    for k in ("sms_watermark", "sms_status", "sms_last_poll", "sms_scan_requested", "intake_sms_since"):
         db.execute("DELETE FROM settings WHERE key=?", (k,))
     db.commit()
     _broadcast("bills_changed", {})

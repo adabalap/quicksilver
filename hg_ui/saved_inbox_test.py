@@ -53,7 +53,7 @@ def waiting():
 
 
 section("The inbox")
-check(waiting() == {"items": [], "count": 0}, "an empty inbox is empty, not an error")
+check(waiting() == {"items": [], "count": 0, "done": []}, "an empty inbox is empty, not an error")
 seed("fp_note"); seed("fp_check"); seed("fp_rem"); seed("fp_task"); seed("fp_drop")
 w = waiting()
 check(w["count"] == 5, "every save is waiting", str(w["count"]))
@@ -192,7 +192,7 @@ section("Before the table exists")
 qs2 = load_app(os.path.join(tempfile.mkdtemp(), "t2.db"))
 c2 = qs2.app.test_client()
 d2 = sqlite3.connect(os.environ["QS_DB"]); d2.execute("DROP TABLE saved_captures"); d2.commit()
-check(c2.get("/api/saved").get_json() == {"items": [], "count": 0}, "the inbox reads as empty, not a 500")
+check(c2.get("/api/saved").get_json() == {"items": [], "count": 0, "done": []}, "the inbox reads as empty, not a 500")
 # The dashboard's guard is an `except` that only runs in exactly this state,
 # so a NameError inside it passes every test on a normal database.
 r = c2.get("/api/pulse")
