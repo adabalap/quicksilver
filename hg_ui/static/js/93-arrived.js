@@ -28,6 +28,16 @@ function svPrimary(it){
       ${p.note_id?`data-sv-note="${esc(p.note_id)}"`:""} ${p.date?`data-sv-day="${esc(p.date)}"`:""}>${esc(words)}</button>
     ${p.why?`<div class="sv-why">${p.by==="model"?svgIcon("sparkle",13)+" ":""}${esc(p.why)}</div>`:""}`;
 }
+// The first link Medha found (the row's own tap target first), so a pay link
+// or a ticket opens from the card. http(s) only, checked here again because
+// this is the line that turns it into something a tap follows.
+function svLink(it){
+  const m = it.meta || {};
+  const u = [m.link, ...(m.links||[])].find(x => typeof x === "string" && /^https?:\/\//i.test(x));
+  if (!u) return "";
+  let host = ""; try { host = new URL(u).hostname.replace(/^www\./, ""); } catch(_){ return ""; }
+  return `<a class="sv-link" href="${esc(u)}" target="_blank" rel="noopener noreferrer">Open ${esc(host)} ↗</a>`;
+}
 function svFrom(it){
   if (it.source !== "sms") return it.origin || "A notification";
   return "Text from " + (it.origin || (it.meta && it.meta.personal ? "a person" : "a business"));
@@ -48,6 +58,7 @@ function svCard(it){
       aria-label="Title, which you can change before choosing" maxlength="200">
     ${it.body ? `<div class="sv-body">${esc(it.body)}</div>` : ""}
     ${it.truncated ? `<div class="sv-cut">Medha kept the first part only — the message was longer.</div>` : ""}
+    ${svLink(it)}
     ${svPrimary(it)}
     ${p?`<div class="sv-or">Or save it as</div>`:""}
     <div class="sv-kinds" role="group" aria-label="Save it as">

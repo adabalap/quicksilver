@@ -295,6 +295,8 @@ mark.hl-b{background:rgba(56,189,248,.42);box-shadow:inset 0 -2px 0 rgba(2,132,1
 .sv-why{display:flex;align-items:center;gap:5px;font-family:var(--fb);font-size:12.5px;color:var(--ink2);
   margin:6px 2px 12px}
 .sv-or{font-family:var(--fm);font-size:11px;color:var(--mut);margin:0 2px 6px}
+.sv-link{display:inline-block;font-family:var(--fm);font-size:12px;color:var(--violet);text-decoration:none;
+  margin:-4px 0 10px;padding:4px 0}
 .sv-tag{display:inline-block;font-size:11px;padding:0 6px;border-radius:6px;background:var(--prism-soft);
   color:var(--ink2);margin-left:4px}
 .sv-card.personal{border-left:3px solid var(--violet)}

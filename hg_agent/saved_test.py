@@ -14,7 +14,7 @@ two promises this path makes:
 
     python saved_test.py        (needs ../hg_ui beside the agent)
 """
-import os, sys, sqlite3, tempfile, importlib.util, logging
+import os, sys, json, sqlite3, tempfile, importlib.util, logging
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -95,6 +95,16 @@ check("truncated only counts when it is literally true",
 check("missing strings become empty, not None",
       sv.normalise({"id": 8, "fp": "x"})["title"] == "" and sv.normalise({"id": 8, "fp": "x"})["origin"] == "")
 
+section("What Medha knew beyond the words")
+mm = sv.normalise({**item(10), "kind": "event", "link": "https://wa.me/1",
+                   "links": ["https://pay.example.in/x", "javascript:alert(1)", 7], "lines": 6})
+check("the brief's kind, the row's link, the links and the line count are kept",
+      mm["meta"] == {"kind": "event", "link": "https://wa.me/1", "links": ["https://pay.example.in/x"], "lines": 6},
+      str(mm["meta"]))
+bad = sv.normalise({**item(11), "kind": "rm -rf", "link": "intent://x", "links": "nope", "lines": -3})
+check("anything malformed is dropped, not stored", bad["meta"] == {}, str(bad["meta"]))
+check("an older Medha sends none, and the meta is empty", sv.normalise(item(12))["meta"] == {})
+
 # ───────────────────────────── on a real database
 
 PWA = os.path.abspath(os.path.join(HERE, "..", "hg_ui", "app.py"))
@@ -138,6 +148,12 @@ check("the stored body is byte-for-byte the notification", r["body"] == LIST)
 check("the stored title is too", r["title"] == "కళ్యాణి")
 check("the origin and both instants are kept",
       r["origin"] == "WhatsApp" and r["posted_at"] == 1_700_000_000_001 and r["saved_at"] == 1_700_000_900_001)
+m2 = FakeMedha([{**item(20), "kind": "event", "links": ["https://pay.example.in/x"], "lines": 6}])
+sv.drain(m2, db)
+r2 = db.execute("SELECT meta FROM saved_captures WHERE fp=?", (item(20)["fp"],)).fetchone()
+check("the metadata is stored with the save", r2 and json.loads(r2["meta"]) == {"kind": "event", "links": ["https://pay.example.in/x"], "lines": 6},
+      r2 and r2["meta"])
+db.execute("DELETE FROM saved_captures WHERE fp=?", (item(20)["fp"],)); db.commit()
 
 section("A re-delivered save does not duplicate")
 # The ack failed last time, so Medha sends the same rows again.

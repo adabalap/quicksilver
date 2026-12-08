@@ -429,10 +429,11 @@ try:
         from datetime import datetime as _dt, timezone as _tz
         c.execute("INSERT INTO notes (id, body, note_type, user_title) VALUES ('grocA', '- [ ] Onion', 'checklist', 'Groceries')")
         c.execute("INSERT INTO note_state (note_id, status) VALUES ('grocA', 'approved')")
-        c.execute("INSERT INTO saved_captures (fp, origin, title, body, saved_at, source, proposal) VALUES "
-                  "('svA', 'WhatsApp', 'Kalyani', 'Onion\nBanana\nBellam', 2, 'medha', ?)",
+        c.execute("INSERT INTO saved_captures (fp, origin, title, body, saved_at, source, proposal, meta) VALUES "
+                  "('svA', 'WhatsApp', 'Kalyani', 'Onion\nBanana\nBellam', 2, 'medha', ?, ?)",
                   (_json.dumps({"kind": "append", "note_id": "grocA", "items": ["Banana", "Bellam"],
-                                "why": "Shares 1 item with Groceries", "by": "rules"}),))
+                                "why": "Shares 1 item with Groceries", "by": "rules"}),
+                   _json.dumps({"links": ["javascript:alert(1)", "https://www.pay.example.in/x"]})))
         c.execute("INSERT INTO reminders (id, note_id, title, datetime_resolved, source) VALUES ('rAuto', ?, 'Train 12728', '2026-12-30T21:05', 'user')", (some,))
         c.execute("INSERT INTO saved_captures (fp, origin, body, source, proposal, decision, decided_at, made, meta) VALUES "
                   "('svT', 'IRCTC', 'PNR', 'sms', ?, 'auto', ?, ?, '{}')",
@@ -446,6 +447,9 @@ try:
               f"the proposal leads, saying exactly what it will do: {go.all_inner_texts()}")
         check("Shares 1 item with Groceries" in card.locator(".sv-why").inner_text(), "…with the reason under it")
         check(card.locator(".sv-k.sug").count() == 0, "…and the plain choices go quiet beside it")
+        lk = card.locator(".sv-link")
+        check(lk.count() == 1 and lk.get_attribute("href") == "https://www.pay.example.in/x" and "pay.example.in" in lk.inner_text(),
+              "the first safe link Medha found opens from the card, named by its site")
         check(pg.locator("#svSheet .sh-t").inner_text().strip() == "Arrived", "the sheet is called Arrived")
         dn = pg.locator(".sv-done .sv-done-r")
         check(dn.count() == 1 and "Train 12728 at 21:05" in dn.first.inner_text(),

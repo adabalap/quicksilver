@@ -33,7 +33,9 @@ waiting for the app to migrate. Creating the table here instead would put a
 second copy of its DDL in a second repo, and the two would drift.
 """
 
+import json
 import logging
+import re
 import sqlite3
 
 log = logging.getLogger(__name__)
@@ -83,7 +85,33 @@ def normalise(item):
         "posted_at": _int(item.get("posted_at")),
         "saved_at": _int(item.get("saved_at")),
         "truncated": 1 if item.get("truncated") is True else 0,
+        "meta": _meta(item),
     }
+
+
+_LINK_RE = re.compile(r"^https?://", re.I)
+
+
+def _meta(item):
+    """What Medha knew beyond the words (v0.24+): the brief's kind, the row's link, links in the text, line count.
+
+    Facts only, each checked for shape; anything else is dropped rather than stored. An older Medha sends none of
+    these and the meta is simply empty."""
+    m = {}
+    k = item.get("kind")
+    if isinstance(k, str) and k in ("bill", "date", "event", "alert", "done", "note"):
+        m["kind"] = k
+    lk = item.get("link")
+    if isinstance(lk, str) and _LINK_RE.match(lk) and len(lk) <= 2000:
+        m["link"] = lk
+    links = [u for u in (item.get("links") or []) if isinstance(u, str) and _LINK_RE.match(u) and len(u) <= 2000] \
+        if isinstance(item.get("links"), list) else []
+    if links:
+        m["links"] = links[:5]
+    n = _int(item.get("lines"))
+    if n is not None and 0 <= n <= 10000:
+        m["lines"] = n
+    return m
 
 
 def store(db, rows) -> int:
@@ -93,13 +121,22 @@ def store(db, rows) -> int:
     rows that are on disk.
     """
     new = 0
+    with_meta = "meta" in {c[1] for c in db.execute("PRAGMA table_info(saved_captures)")}
     for r in rows:
-        cur = db.execute(
-            "INSERT OR IGNORE INTO saved_captures "
-            "(fp, origin, title, body, posted_at, saved_at, truncated) "
-            "VALUES (?,?,?,?,?,?,?)",
-            (r["fp"], r["origin"], r["title"], r["body"],
-             r["posted_at"], r["saved_at"], r["truncated"]))
+        if with_meta:
+            cur = db.execute(
+                "INSERT OR IGNORE INTO saved_captures "
+                "(fp, origin, title, body, posted_at, saved_at, truncated, meta) "
+                "VALUES (?,?,?,?,?,?,?,?)",
+                (r["fp"], r["origin"], r["title"], r["body"],
+                 r["posted_at"], r["saved_at"], r["truncated"], json.dumps(r.get("meta") or {})))
+        else:
+            cur = db.execute(
+                "INSERT OR IGNORE INTO saved_captures "
+                "(fp, origin, title, body, posted_at, saved_at, truncated) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (r["fp"], r["origin"], r["title"], r["body"],
+                 r["posted_at"], r["saved_at"], r["truncated"]))
         new += cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
     db.commit()
     return new

@@ -148,7 +148,7 @@ def _item(db, r):
     if "source" in r.keys():
         it["source"] = r["source"] or "medha"
         meta = _json(r["meta"], {})
-        it["meta"] = {k: meta[k] for k in ("package", "conversation", "category", "links", "sender", "personal", "class")
+        it["meta"] = {k: meta[k] for k in ("kind", "link", "links", "lines", "sender", "personal", "class")
                       if k in meta}
         it["proposal"] = _proposal(db, r)
     return it
