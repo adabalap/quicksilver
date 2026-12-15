@@ -98,9 +98,11 @@ function _notifyControl(){
 // night, for nothing.
 let _sseDelay = 4000;
 const SSE_DELAY_MAX = 60000;
+let sseLive = false;          // the live channel is open: pushes are arriving
+
 function connectSSE(){
   const es = new EventSource(API_BASE+"/api/events");
-  es.onopen = ()=>{ _sseDelay = 4000; };
+  es.onopen = ()=>{ _sseDelay = 4000; sseLive = true; };
   es.addEventListener("note_created", refreshSoon);
   es.addEventListener("note_updated", refreshSoon);
   es.addEventListener("note_deleted", refreshSoon);
@@ -134,5 +136,5 @@ function connectSSE(){
     await refreshAll();
     if (S.cur?.id===d.id && !Ed.open){ S.cur = d; renderDetail(d); }
   });
-  es.onerror = ()=>{ es.close(); setTimeout(connectSSE, _sseDelay); _sseDelay = Math.min(SSE_DELAY_MAX, _sseDelay * 2); };
+  es.onerror = ()=>{ sseLive = false; es.close(); setTimeout(connectSSE, _sseDelay); _sseDelay = Math.min(SSE_DELAY_MAX, _sseDelay * 2); };
 }

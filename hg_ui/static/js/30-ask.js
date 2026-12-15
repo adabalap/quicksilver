@@ -19,8 +19,14 @@ async function pollAsk(turn){
   if (!turn || !turn.id || turn.status !== "pending") return;
   try { applyAskResult(turn, await api("/ask/"+turn.id)); } catch(e){ /* transient; next tick retries */ }
 }
+// The backup check slows down while the live channel is up -- the answer will
+// almost always be pushed -- from 3 s to at most 15 s. A long write used to be
+// checked every 3 s for up to 20 minutes (400 wake-ups); with the channel down
+// it still checks every 3 s, and coming back to the app checks at once.
+const ASK_GAP_MIN = 3000, ASK_GAP_MAX = 15000;
+function askPollGap(prev, live){ return live ? Math.min(ASK_GAP_MAX, Math.round(prev * 1.5)) : ASK_GAP_MIN; }
 function watchAsk(turn){
-  const t0 = Date.now();
+  const t0 = Date.now(); let gap = ASK_GAP_MIN;
   const tick = async ()=>{
     if (S.askActive !== turn || turn.status !== "pending") return;      // answered, superseded or dismissed
     if (!document.hidden) await pollAsk(turn);
@@ -29,7 +35,8 @@ function watchAsk(turn){
       turn.status = "error";
       turn.error = "This is taking longer than expected. The agent may be busy or offline — your question is saved; try again in a moment.";
       renderAskPanel(); return; }
-    setTimeout(tick, 3000);
+    gap = askPollGap(gap, typeof sseLive !== "undefined" && sseLive);
+    setTimeout(tick, gap);
   };
   setTimeout(tick, 4000);
 }

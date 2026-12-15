@@ -103,6 +103,25 @@ with sync_playwright() as pw:
           shown == ["h2"], str(shown))
     pg.close()
 
+    print("\n▸ Waiting for an Ask answer")
+    def polls_over(minutes, live):
+        pg = b.new_page(viewport={"width": 390, "height": 844})
+        pg.add_init_script("try{localStorage.setItem('hg_tour','1')}catch(e){}")
+        pg.clock.install()
+        hits = []
+        pg.route("**/api/ask/wait1", lambda r: (hits.append(1), r.fulfill(json={"status": "pending"})))
+        pg.goto(B + "/"); pg.clock.run_for(3000); pg.wait_for_timeout(500)
+        pg.evaluate(f"""() => {{ sseLive = {'true' if live else 'false'};
+            const t = {{id:'wait1', status:'pending', kind:'write'}}; S.askActive = t; watchAsk(t); }}""")
+        for _ in range(minutes * 60):           # step 1 s at a time so each check's fetch lands before the next timer
+            pg.clock.run_for(1000); pg.wait_for_timeout(15)
+            pg.evaluate("sseLive = %s" % ("true" if live else "false"))   # the test server's own stream must not flip it
+        pg.close(); return len(hits)
+    live_n, down_n = polls_over(5, True), polls_over(5, False)
+    print(f"     5 minutes of a long write: {live_n} checks with the live channel up, {down_n} with it down")
+    check("with the live channel up, a 5-minute wait checks at most 30 times (was 100, every 3 s)", live_n <= 30, str(live_n))
+    check("with the live channel down, it still checks every 3 s", down_n >= 90, str(down_n))
+
     print("\n▸ Nothing animates forever")
     COUNT = """() => document.getAnimations().filter(a => a.playState === 'running'
                  && a.effect && a.effect.getComputedTiming().iterations === Infinity).length"""
