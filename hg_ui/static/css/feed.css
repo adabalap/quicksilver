@@ -216,9 +216,11 @@ mark.hl-b{background:rgba(56,189,248,.42);box-shadow:inset 0 -2px 0 rgba(2,132,1
 @keyframes cardIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .dot{position:absolute;top:12px;right:12px;width:8px;height:8px;border-radius:50%}
 .dot.raw{background:#c3c0cf}
-.dot.pending{background:var(--amber);animation:blink 1.6s infinite}
+/* Pulse a few times to draw the eye, then hold still: a list of notes waiting on an
+   offline agent used to keep the GPU redrawing for as long as the screen was on. */
+.dot.pending{background:var(--amber);animation:blink 1.6s 4}
 .dot.approved{background:var(--teal)}
-.dot.force{background:var(--amber);animation:blink 1.6s infinite}  /* "Enriching" */
+.dot.force{background:var(--amber);animation:blink 1.6s 4}  /* "Enriching" */
 .dot.stalled{background:var(--rose);animation:none}   /* Processing but nothing is working on it */
 @keyframes blink{50%{opacity:.35}}
 .c-title{font-size:14px;font-weight:700;line-height:1.35;padding-right:16px;margin-bottom:5px;

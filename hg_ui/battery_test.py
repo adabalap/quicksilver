@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Easy on the battery: search, the notes list and the status indicators.
+
+  * search-as-you-type: an older, slower answer never replaces the newer one
+  * a query already embedded is not sent to the model again
+  * nothing on Home or the notes list animates forever
+
+    python battery_test.py
+"""
+import os, sys, json, time, tempfile, threading, sqlite3
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    print("  (skipped: playwright not installed)"); sys.exit(0)
+here = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, here)
+PORT, EMBED_PORT = 5417, 5418
+P = F = 0
+def check(m, c, detail=""):
+    global P, F
+    if c: P += 1; print(f"  \033[32m✓\033[0m {m}")
+    else: F += 1; print(f"  \033[31m✗ {m}\033[0m" + (f"  → {detail}" if detail else ""))
+
+
+# ── a stand-in for the agent's embedding sidecar that counts model runs ─────
+EMBEDS = []
+EMBED_UP = [True]
+class Embed(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if not EMBED_UP[0]:
+            self.send_response(503); self.end_headers(); return
+        EMBEDS.append(body["text"])
+        out = json.dumps({"embedding": [1.0, 0.0, 0.0, 0.0], "model": "test", "dim": 4}).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(out))); self.end_headers(); self.wfile.write(out)
+    def log_message(self, *a): pass
+threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", EMBED_PORT), Embed).serve_forever, daemon=True).start()
+os.environ["HG_EMBED_URL"] = f"http://127.0.0.1:{EMBED_PORT}/embed"
+
+from e2e_test import load_app
+qs = load_app(os.path.join(tempfile.mkdtemp(), "b.db"))
+db = sqlite3.connect(os.environ["QS_DB"])
+for nid, body, st in [("h1", "ham sandwich recipe with mustard", "approved"),
+                      ("h2", "hampi trip in december with the family", "approved"),
+                      ("w1", "waiting for the agent to read this one", "pending"),
+                      ("w2", "and this one is being processed right now", "force")]:
+    db.execute("INSERT INTO notes (id, body) VALUES (?, ?)", (nid, body))
+    db.execute("INSERT INTO note_state (note_id, status) VALUES (?, ?)", (nid, st))
+db.commit()
+
+from flask import request as _rq
+SLOW = {}
+@qs.app.before_request
+def _slow():
+    if _rq.path == "/api/search" and _rq.args.get("q") in SLOW:
+        time.sleep(SLOW[_rq.args.get("q")])
+threading.Thread(target=lambda: qs.app.run(port=PORT, threaded=True, use_reloader=False), daemon=True).start()
+time.sleep(1.2)
+B = f"http://127.0.0.1:{PORT}"
+cl = qs.app.test_client()
+
+print("\n▸ The query embedding is reused")
+EMBEDS.clear()
+for q in ["hampi", "ham", "hampi", "ham", "hampi trip"]:
+    cl.get("/api/search?q=" + q.replace(" ", "+"))
+check("typing back and forth over 5 searches runs the model 3 times, once per distinct query",
+      EMBEDS == ["hampi", "ham", "hampi trip"], str(EMBEDS))
+EMBEDS.clear(); EMBED_UP[0] = False
+cl.get("/api/search?q=goa+beach")
+EMBED_UP[0] = True
+r = cl.get("/api/search?q=goa+beach").get_json()
+check("a failed embedding is not remembered: the next search uses the model once it is back",
+      EMBEDS == ["goa beach"], str(EMBEDS))
+check("…and search still answers while the model is down (keyword only)", r is not None)
+s = qs.search
+s._qcache.clear()
+for i in range(s._QCACHE_MAX + 10): s._qcache[("u", f"q{i}")] = (time.monotonic(), {"embedding": [1]})
+EMBEDS.clear(); cl.get("/api/search?q=fresh+one")
+check(f"the cache stays bounded at {s._QCACHE_MAX} queries", len(s._qcache) <= s._QCACHE_MAX, str(len(s._qcache)))
+s._qcache[(os.environ["HG_EMBED_URL"], "old query")] = (time.monotonic() - s._QCACHE_TTL - 1, {"embedding": [1], "model": "x"})
+EMBEDS.clear(); cl.get("/api/search?q=old+query")
+check("an expired entry is fetched again", EMBEDS == ["old query"], str(EMBEDS))
+
+with sync_playwright() as pw:
+    b = pw.chromium.launch()
+
+    print("\n▸ Search-as-you-type keeps the newest answer")
+    pg = b.new_page(viewport={"width": 390, "height": 844})
+    pg.add_init_script("try{localStorage.setItem('hg_tour','1')}catch(e){}")
+    sent = []
+    pg.on("request", lambda r: "/api/search" in r.url and sent.append(r.url.split("q=")[1].split("&")[0]))
+    pg.goto(B + "/"); pg.wait_for_timeout(2500)
+    pg.evaluate("switchView('vNotes'); setSearchOpen(true)"); pg.wait_for_timeout(300)
+    SLOW["ham"] = 1.5                      # the earlier, shorter query answers last
+    box = pg.locator("#srchIn")
+    box.fill("ham"); box.dispatch_event("input"); pg.wait_for_timeout(400)
+    box.fill("hampi"); box.dispatch_event("input"); pg.wait_for_timeout(2600)
+    SLOW.clear()
+    shown = pg.evaluate("S.notes.map(n => n.id)")
+    check("both searches went out, the slower first", sent[:2] == ["ham", "hampi"], str(sent))
+    check("the list shows the answer for what the box says ('hampi'), not the late 'ham' one",
+          shown == ["h2"], str(shown))
+    pg.close()
+
+    print("\n▸ Nothing animates forever")
+    COUNT = """() => document.getAnimations().filter(a => a.playState === 'running'
+                 && a.effect && a.effect.getComputedTiming().iterations === Infinity).length"""
+    pg = b.new_page(viewport={"width": 390, "height": 844})
+    pg.add_init_script("try{localStorage.setItem('hg_tour','1')}catch(e){}")
+    pg.goto(B + "/"); pg.wait_for_timeout(2500)
+    pg.evaluate("switchView('vNotes'); renderNotes()"); pg.wait_for_timeout(800)
+    dots = pg.locator(".dot.pending, .dot.force").count()
+    check("the notes list marks the two notes waiting for the AI", dots >= 2, str(dots))
+    check("…with a pulse that ends: no never-ending animation on the list", pg.evaluate(COUNT) == 0, str(pg.evaluate(COUNT)))
+    pg.wait_for_timeout(7000)
+    running = pg.evaluate("() => document.getAnimations().filter(a => a.playState === 'running').length")
+    check("after a few seconds nothing on screen is animating at all", running == 0, str(running))
+    pg.evaluate("""() => { const d = document.createElement('div');
+        d.innerHTML = '<div class="hs hs-agent stalled"><div class="hs-row"><span class="hs-dot"></span><span>x</span></div></div>';
+        document.body.appendChild(d); }""")
+    pg.wait_for_timeout(200)
+    check("Home's status dot pulses a few times and stops", pg.evaluate(COUNT) == 0, str(pg.evaluate(COUNT)))
+    pg.close()
+
+    b.close()
+
+print(f"\n{P} passed, {F} failed"); sys.exit(1 if F else 0)

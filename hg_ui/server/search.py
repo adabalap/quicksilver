@@ -1,6 +1,9 @@
 """Search and retrieval: temporal parsing, keyword + semantic ranking, rank fusion, tag list."""
 import os
 import re
+import threading
+import time
+from collections import OrderedDict
 from flask import jsonify, request
 
 import retrieval as _rv
@@ -112,22 +115,44 @@ def _cosine(a, b):
     na = math.sqrt(sum(x*x for x in a)); nb = math.sqrt(sum(y*y for y in b))
     return dot/(na*nb) if na and nb else 0.0
 
+# Every embedding is a model run on the phone's CPU. Search-as-you-type asks
+# for the same few queries over and over (type, backspace, retype; reopen a
+# search; the list refreshing under a live query), so recent answers are kept.
+# Failures are never kept, so a sidecar that comes back is used at once. The
+# model is part of each answer and _retrieve checks it against the index, and
+# entries expire, so a model switch can't leave stale vectors in play for long.
+_QCACHE_MAX = 64
+_QCACHE_TTL = 900.0
+_qcache = None
+_qlock = threading.Lock()
+
 def _embed_query_info(text):
     """Query embedding from the agent's sidecar: {"embedding", "model", "dim"} or
     None when unavailable (caller falls back to keyword search). The sidecar
     applies the model's query prefix; `model` lets us verify we are ranking in
     the same vector space as the index."""
+    global _qcache
     import json as _j, urllib.request, urllib.error
     url = os.environ.get("HG_EMBED_URL", "http://127.0.0.1:5232/embed")
+    key = (url, text); now = time.monotonic()
+    with _qlock:
+        if _qcache is None: _qcache = OrderedDict()
+        hit = _qcache.get(key)
+        if hit and now - hit[0] < _QCACHE_TTL:
+            _qcache.move_to_end(key); return hit[1]
     try:
         req = urllib.request.Request(
             url, data=_j.dumps({"text": text, "kind": "query"}).encode(),
             headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=3) as r:
             d = _j.loads(r.read())
-        return d if d.get("embedding") else None
     except Exception:
         return None
+    if not d.get("embedding"): return None
+    with _qlock:
+        _qcache[key] = (now, d); _qcache.move_to_end(key)
+        while len(_qcache) > _QCACHE_MAX: _qcache.popitem(last=False)
+    return d
 
 def _embed_query(text):
     """Back-compat: just the vector."""

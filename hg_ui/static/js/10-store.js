@@ -191,7 +191,13 @@ async function localNotes(){
   }
   return [...base.values()].sort((a,b)=>(b.updated_at||"").localeCompare(a.updated_at||""));
 }
+// Each loadNotes() call takes a number; only the newest may paint. Typing
+// "ham" then "hampi" sends two searches, and if "ham" answers last (a cold
+// model call for its embedding, a busy phone) its results replaced the right
+// ones -- the box said "hampi" and the list showed ham sandwiches.
+let _loadGen = 0;
 async function loadNotes(){
+  const gen = ++_loadGen;
   // Stale-while-revalidate: if we already have notes cached for THIS view, paint
   // them immediately so the switch feels instant, then fetch fresh below and
   // re-render only if the data actually changed. Search (S.q) always fetches —
@@ -219,6 +225,7 @@ async function loadNotes(){
       server = res.notes; S.total = res.total ?? server.length;
       S.searchMode = null;
     }
+    if (gen !== _loadGen) return;           // a newer load started while this one was in flight
     S.loadedCount = server.length;          // page 1 loaded
     if (!S.q && !S.listView && !filOn()) idb.mirror(server);
     const pend = (await idb.all("outbox")).some(o=>o.kind==="create") && !S.q && !S.listView && !filOn()
@@ -233,6 +240,7 @@ async function loadNotes(){
     S.notes = fresh;
     if (!unchanged) renderNotes();
   } catch(e){
+    if (gen !== _loadGen) return;
     S.notes = await localNotes();
     if (S.q){ const q=S.q.toLowerCase();
       S.notes = S.notes.filter(n=>noteTitle(n).toLowerCase().includes(q)

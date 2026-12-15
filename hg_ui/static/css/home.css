@@ -7,7 +7,7 @@
 .hs-t{font:700 11px var(--fm);letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin-bottom:5px}
 .hs-x{position:absolute;top:6px;right:8px;appearance:none;border:none;background:none;cursor:pointer;color:var(--mut);font-size:15px;padding:4px 6px}
 .hs-row{display:flex;align-items:center;gap:9px;cursor:default}
-.hs-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;background:var(--teal,#43AA8B);animation:blink 1.2s infinite}
+.hs-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;background:var(--teal,#43AA8B);animation:blink 1.2s 3}   /* finite: Home is left open */
 .hs-agent.cooling .hs-dot{background:var(--amber)}
 .hs-agent.offline .hs-dot,.hs-agent.stalled .hs-dot{background:var(--rose);animation:none}
 .hs-agent.offline{border-color:color-mix(in srgb,var(--rose) 35%,var(--line));background:color-mix(in srgb,var(--rose) 7%,var(--card))}
