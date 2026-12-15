@@ -75,28 +75,111 @@ class CorpusMixin:
             log.debug(f"corpus incremental update failed ({e}); full rebuild next")
             self._corpus_dirty = True
 
+    def _corpus_entry(self, m: dict, focus_name: str = "", focus_text: str = ""):
+        """One note as the corpus wants it: (name, title, text, tags, summary,
+        stored vector) -- or None when it doesn't belong (the agent's own
+        dashboards, or too short to say anything)."""
+        nm = m.get("name", "")
+        excluded = {self.state.dashboard_id, self.state.connections_id,
+                    self.state.todo_id} - {""}
+        if nm in excluded:
+            return None
+        content = m.get("content", "") or ""
+        a = parse_anchor(content)
+        if a and a.get("role") in ("dashboard", "connections", "todo"):
+            return None
+        human = user_text_of(content)
+        if not human or len(human.split()) < 3:
+            return None  # too short to be useful for correlation
+        title = (a.get("title") if a else "") or m.get("title") or _first_line(human)
+        # Prefer the anchor block (Memos-era notes embed metadata in the
+        # body); fall back to the relational fields the Quicksilver backend
+        # provides. Without the fallback, Quicksilver notes reach the corpus
+        # with NO tags, silently disabling all tag-aware relationship logic.
+        tags  = (a.get("tags")  if a else None) or m.get("tags") or []
+        summary = (a.get("summary") if a else "") or m.get("summary") or ""
+        # Reuse the persisted embedding to skip a model inference per note.
+        # EXCEPT the focus note: its text is overlaid fresh below, so any
+        # stored vector is stale — recompute it (emb=None) to stay correct.
+        emb = None
+        if nm != focus_name:
+            stored = m.get("embedding")
+            # A vector is only reusable if the SAME model made it. Legacy rows
+            # (embed_model NULL) predate tagging and were MiniLM.
+            _tag = getattr(self.embedder, "tag", "") if self.embedder else ""
+            _src = m.get("embed_model") or "all-MiniLM-L6-v2"
+            if stored and _src == _tag:
+                from ..embeddings import decode_embedding
+                emb = decode_embedding(stored)
+        if nm == focus_name and focus_text:
+            human = focus_text
+        return nm, title, human, tags, summary, emb
+
+    def _corpus_sync(self, corpus) -> bool:
+        """Bring a cached corpus up to date with only what changed since it was
+        last read: notes written since then are re-read (with their stored
+        vectors, so no model run), deleted ones dropped. Quicksilver only.
+        Returns False when it can't, and the caller rebuilds from scratch.
+
+        The cache used to be thrown away every correlation_cache_seconds (120 s).
+        Notes are written minutes or hours apart, so in practice nearly every
+        enrichment re-read and re-decoded every note in the database."""
+        seen = getattr(self, "_corpus_seen", None)
+        if seen is None or getattr(self, "_backend", "") != "quicksilver":
+            return False
+        try:
+            db = self.memos._db()
+            rows = db.execute("SELECT * FROM notes WHERE updated_at >= ? "
+                              "ORDER BY updated_at", (seen,)).fetchall()
+            ids = {r[0] for r in db.execute("SELECT id FROM notes")}
+        except Exception as e:
+            log.debug(f"corpus sync unavailable ({e}); full rebuild")
+            return False
+        n_add = n_del = 0
+        for row in rows:
+            m = self.memos._note_dict(row)
+            e = self._corpus_entry(m)
+            if e is None:
+                n_del += corpus.remove(m.get("name", ""))
+            else:
+                nm, title, text, tags, summary, emb = e
+                corpus.add(nm, title, text, tags=tags, summary=summary, emb=emb); n_add += 1
+            seen = max(seen, row["updated_at"] or "")
+        for nm in set(corpus.names()) - ids:
+            n_del += corpus.remove(nm)
+        if len(corpus) > self.cfg.get("correlation_corpus_size", 500):
+            return False
+        self._corpus_seen = seen
+        self._corpus_syncs = getattr(self, "_corpus_syncs", 0) + 1
+        if n_add or n_del:
+            log.info(f"    corpus synced: {n_add} changed, {n_del} removed")
+        return True
+
     def _build_corpus(self, focus_name: str = "", focus_text: str = "") -> Corpus:
         """Build the note corpus for relationship detection.
 
         Uses iter_all_memos (no watermark) so every note is included, not just
-        changed ones. Cache for `correlation_cache_seconds` (default 120s) to
-        avoid re-paging on every enrichment; always overlay the focus note's
-        freshest text on top of the cache so in-flight correlation stays current.
+        changed ones. Within `correlation_cache_seconds` (default 120s) the cache
+        is used as it is; past that it is brought up to date by reading only the
+        notes changed since (_corpus_sync), and only rebuilt from scratch after
+        `correlation_cache_max_seconds` (default 6 h) or when the sync can't
+        run. The focus note's freshest text is always overlaid on top, so
+        in-flight correlation stays current.
 
-        Cache is invalidated whenever a note is approved (self._corpus_dirty=True)
-        so newly approved notes show up in the next relationship render without
-        waiting for the TTL.
+        Enrichment and approval fold their note in with _corpus_touch, so a newly
+        approved note shows up in the next relationship render without waiting.
         """
         import time as _t
         now = _t.monotonic()
         cache_ttl = self.cfg.get("correlation_cache_seconds", 120)
+        max_age = self.cfg.get("correlation_cache_max_seconds", 6 * 3600)
         cached = getattr(self, "_corpus_cache", None)
         cached_at = getattr(self, "_corpus_cache_at", 0.0)
         corpus_dirty = getattr(self, "_corpus_dirty", False)
 
-        if (cached is not None
-                and not corpus_dirty
-                and (now - cached_at) < cache_ttl):
+        if (cached is not None and not corpus_dirty
+                and ((now - cached_at) < cache_ttl
+                     or ((now - cached_at) < max_age and self._corpus_sync(cached)))):
             if focus_name and focus_text:
                 cached.add(focus_name, _first_line(focus_text), focus_text,
                            tags=[], summary="")
@@ -105,46 +188,16 @@ class CorpusMixin:
         log.info("    building correlation corpus (all notes)…")
         corpus = Corpus(self.embedder)
         limit = self.cfg.get("correlation_corpus_size", 500)
-        excluded = {self.state.dashboard_id, self.state.connections_id,
-                    self.state.todo_id} - {""}
         count = 0
         skipped = 0
+        newest = ""
         for m in self.memos.iter_all_memos(page_size=self.cfg.get("page_size", 50)):
-            nm = m.get("name", "")
-            if nm in excluded:
+            newest = max(newest, m.get("updated_at") or m.get("updateTime") or "")
+            e = self._corpus_entry(m, focus_name, focus_text)
+            if e is None:
                 skipped += 1
                 continue
-            content = m.get("content", "") or ""
-            a = parse_anchor(content)
-            if a and a.get("role") in ("dashboard", "connections", "todo"):
-                skipped += 1
-                continue
-            human = user_text_of(content)
-            if not human or len(human.split()) < 3:
-                skipped += 1
-                continue  # too short to be useful for correlation
-            title = (a.get("title") if a else "") or m.get("title") or _first_line(human)
-            # Prefer the anchor block (Memos-era notes embed metadata in the
-            # body); fall back to the relational fields the Quicksilver backend
-            # provides. Without the fallback, Quicksilver notes reach the corpus
-            # with NO tags, silently disabling all tag-aware relationship logic.
-            tags  = (a.get("tags")  if a else None) or m.get("tags") or []
-            summary = (a.get("summary") if a else "") or m.get("summary") or ""
-            # Reuse the persisted embedding to skip a model inference per note.
-            # EXCEPT the focus note: its text is overlaid fresh below, so any
-            # stored vector is stale — recompute it (emb=None) to stay correct.
-            emb = None
-            if nm != focus_name:
-                stored = m.get("embedding")
-                # A vector is only reusable if the SAME model made it. Legacy rows
-                # (embed_model NULL) predate tagging and were MiniLM.
-                _tag = getattr(self.embedder, "tag", "") if self.embedder else ""
-                _src = m.get("embed_model") or "all-MiniLM-L6-v2"
-                if stored and _src == _tag:
-                    from ..embeddings import decode_embedding
-                    emb = decode_embedding(stored)
-            if nm == focus_name and focus_text:
-                human = focus_text
+            nm, title, human, tags, summary, emb = e
             corpus.add(nm, title, human, tags=tags, summary=summary, emb=emb)
             count += 1
             if count >= limit:
@@ -156,6 +209,10 @@ class CorpusMixin:
                  + (f", {skipped} skipped" if skipped else ""))
         self._corpus_cache = corpus
         self._corpus_cache_at = now
+        # Where the next sync starts. Hitting the size limit means older notes
+        # were left out on purpose, so there is nothing safe to sync against.
+        self._corpus_seen = newest if (newest and count < limit) else None
+        self._corpus_builds = getattr(self, "_corpus_builds", 0) + 1
         self._corpus_dirty = False
         return corpus
 

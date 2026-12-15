@@ -182,7 +182,8 @@ the database and take effect at once.
 | `correlation_enabled` | `true` | Link related notes. Off, notes show no related links and Connections stays empty. | `true` |
 | `related_top_n` | `3` | Most related notes linked from each note. | `3`; `5` for a denser graph |
 | `correlation_corpus_size` | `2000` | How many recent notes are compared. Memory use is small (about 1.5 KB per note), so raise it as your collection grows. | `2000` |
-| `correlation_cache_seconds` | `120` | How long a similarity result is reused before recomputing. | `120` |
+| `correlation_cache_seconds` | `120` | How long the set of notes used for related links is reused as it is. After that only the notes changed since are re-read. | `120` |
+| `correlation_cache_max_seconds` | `21600` | How long before the set of notes used for related links is rebuilt from scratch rather than just updated with what changed. A backstop; updates catch new, edited and deleted notes. | `21600` (6 hours) |
 | `related_threshold` | `0.12` | Keyword-mode link strength (0 to 1). Used only when embeddings are off or not loaded. | `0.12` |
 | `cluster_threshold` | `0.12` | Keyword-mode grouping. Lower makes more groups; 0.18 or more is stricter. | `0.12` |
 | `embeddings_enabled` | `true` | `false` loads no embedding model at all: saves memory and heat, and search becomes keyword-only. | `true` |

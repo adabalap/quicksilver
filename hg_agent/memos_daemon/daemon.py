@@ -547,7 +547,14 @@ class MemosDaemon(JobQueueMixin, PeriodicMixin, RecoveryMixin, CalendarSyncMixin
                 self.state.set(name, status="approved",
                                hash=content_hash(cur_user), seen=_now_iso())
                 self.state.bump("approved")
-                self._corpus_dirty = True
+                # Fold this note in; discarding the corpus cost a full rebuild.
+                try:
+                    _t = db.execute("SELECT title FROM enrichments WHERE note_id=? "
+                                    "ORDER BY enriched_at DESC, rowid DESC LIMIT 1", (name,)).fetchone()
+                    _tags = [r[0] for r in db.execute("SELECT tag FROM tags WHERE note_id=?", (name,))]
+                    self._corpus_touch(name, cur_user, title=(_t[0] if _t else "") or "", tags=_tags)
+                except Exception:
+                    self._corpus_dirty = True
                 log.info(f"  ✅ approval recorded: {name}")
                 return True
             except Exception as e:
@@ -604,7 +611,8 @@ class MemosDaemon(JobQueueMixin, PeriodicMixin, RecoveryMixin, CalendarSyncMixin
                                    tags=enrichment.get("tags") or [])
                     self.state.note_succeeded(name)
                     self.state.bump("approved")
-                    self._corpus_dirty = True
+                    self._corpus_touch(name, cur_user, title=(enrichment.get("title") or ""),
+                                       tags=(enrichment.get("tags") or []))
                     log.info(f"  ✅ approved & finalized (QS): {name}")
                     try:
                         self._create_calendar_from_db(name, self.memos._db())
@@ -630,7 +638,8 @@ class MemosDaemon(JobQueueMixin, PeriodicMixin, RecoveryMixin, CalendarSyncMixin
                                tags=enrichment.get("tags") or [])
                 self.state.note_succeeded(name)
                 self.state.bump("approved")
-                self._corpus_dirty = True
+                self._corpus_touch(name, cur_user, title=(enrichment.get("title") or ""),
+                                   tags=(enrichment.get("tags") or []))
                 log.info(f"  ✅ approved & finalized: {name}")
                 try:
                     self.calendar.create_events_from_enrichment(enrichment, name)

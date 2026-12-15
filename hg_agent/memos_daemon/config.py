@@ -322,6 +322,10 @@ DEFAULT_CONFIG = {
     # collection grows; there is no longer an O(n²) term waiting to bite.
     "correlation_corpus_size": 2000,
     "correlation_cache_seconds": 120,
+    # Past correlation_cache_seconds the cached corpus is brought up to date by
+    # reading only the notes changed since (no model runs, no re-decoding every
+    # vector). A full rebuild happens only after this long, as a backstop.
+    "correlation_cache_max_seconds": 21600,
 
     # Semantic embeddings (fail-safe). embed_model is a sentence-transformers
     # model name or local path. "all-MiniLM-L6-v2" (~90MB, 384-dim) is the

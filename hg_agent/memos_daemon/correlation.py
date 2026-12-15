@@ -100,6 +100,14 @@ class Corpus:
         self._dirty = True
         self._version += 1        # invalidates the cached embedding matrix
 
+    def remove(self, name: str) -> bool:
+        """Drop a note (deleted, or now too short to correlate)."""
+        if self._docs.pop(name, None) is None:
+            return False
+        self._dirty = True
+        self._version += 1
+        return True
+
     def _recompute_idf(self):
         n = len(self._docs)
         self._df.clear()
