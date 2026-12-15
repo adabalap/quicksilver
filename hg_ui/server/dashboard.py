@@ -214,6 +214,12 @@ def agent_errors():
 def retry_error(nid):
     """Re-queue a failed note by forcing re-enrichment."""
     db = get_db()
+    if not db.execute("SELECT 1 FROM notes WHERE id=?", (nid,)).fetchone():
+        # Deleted since the error was logged (on another device, say). Retrying
+        # it raised a foreign-key error; now the stale entry leaves the list, so
+        # its card cannot sit there offering a Retry that can never work.
+        _write_errors(db, [e for e in _read_errors(db) if e.get("id") != nid])
+        return jsonify({"error": "gone", "message": "That note has been deleted, so it was taken off the list."}), 404
     db.execute("INSERT INTO note_state (note_id, status) VALUES (?, 'force') "
                "ON CONFLICT(note_id) DO UPDATE SET status='force'", (nid,))
     db.commit()

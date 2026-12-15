@@ -163,7 +163,16 @@ document.addEventListener("click", async e=>{
     try { await api("/errors/"+nid+"/retry", {method:"POST"});
       toast("Re-queued for enrichment ⟳","ok");
       retryBtn.closest(".err-item")?.remove();
-    } catch(e){ toast("Retry failed","err"); retryBtn.disabled=false; retryBtn.textContent="Retry"; }
+    } catch(e){
+      // Deleted since it failed: the server has already taken it off the list,
+      // so the card goes too, and the reason is said rather than "Retry failed".
+      if (e && e.status === 404 && e.data && e.data.error === "gone"){
+        toast(apiWhy(e, "That note is gone"), "ok");
+        retryBtn.closest(".err-item")?.remove();
+        if (!document.querySelector("#errBody .err-item")) await showErrors();
+        if ($("pulseSheet")?.classList.contains("on")) await openPulse(true);
+      } else { toast(apiWhy(e, "Retry failed"),"err"); retryBtn.disabled=false; retryBtn.textContent="Retry"; }
+    }
     return; }
   // Giving up on an error. The dashboard tile behind this sheet shows the
   // same count, so refresh it silently once the list empties -- otherwise

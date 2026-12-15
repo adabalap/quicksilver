@@ -364,8 +364,12 @@ check("and it says so once", json.loads(setting("captures_status") or "{}").get(
       str(setting("captures_status")))
 
 set_pref(captures="on")
-served["pages"] = [{"items": [row(100, "Design review", "starts in 10 minutes"),
-                              row(101, "Charging rapidly", "", pkg="com.android.systemui")],
+# The daemon prunes by the REAL clock, so rows it is handed are stamped with it.
+# Stamped with the fixed NOW, they aged past RETAIN_DAYS on 10 Dec 2026 and this
+# check began failing for no change in the code.
+LIVE = datetime.now()
+served["pages"] = [{"items": [row(100, "Design review", "starts in 10 minutes", at=LIVE),
+                              row(101, "Charging rapidly", "", pkg="com.android.systemui", at=LIVE)],
                     "cursor": 101, "more": False, "head": 101, "listening": True}]
 d._maybe_captures()
 st = json.loads(setting("captures_status") or "{}")
@@ -387,7 +391,7 @@ check("a requested scan runs now", served["n"] > n_before)
 # A page of pure noise must still advance the cursor, or a phone that posts
 # nothing but progress bars re-reads the same page forever.
 db.execute("UPDATE settings SET value='0' WHERE key='captures_last_poll'"); db.commit()
-served["pages"] = [{"items": [row(200, "Screenshot saved", "", pkg="com.android.systemui")],
+served["pages"] = [{"items": [row(200, "Screenshot saved", "", pkg="com.android.systemui", at=LIVE)],
                     "cursor": 200, "more": False, "head": 200, "listening": True}]
 d._maybe_captures()
 check("a page of nothing but noise still moves the cursor",

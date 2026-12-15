@@ -74,6 +74,11 @@ for snd, body, want in C:
     got = intake.classify(snd, body)
     check(f"{want}: {body[:44]}", got == want, got)
 check("a 5-digit short code is a business, not a person", not intake.is_personal("57575"))
+check("a bill is judged at the moment given, not at the real clock",
+      intake.classify("AX-BESCOM", "Your electricity bill of Rs 2,140 is due on 26-11-2026", NOW) == "bill"
+      and intake.classify("AX-BESCOM", "Your electricity bill of Rs 2,140 is due on 26-11-2026",
+                          datetime(2026, 11, 22, 10, 0)) == intake.classify(
+                              "AX-BESCOM", "Your electricity bill of Rs 2,140 is due on 26-11-2026", NOW))
 check("a sender key does not contain the number", "9876543210" not in intake.sender_key("+919876543210")
       and intake.sender_key("+91 98765 43210") == intake.sender_key("+919876543210"))
 

@@ -104,6 +104,7 @@ class QuicksilverClient:
         self.max_retries = max_retries
         self.backoff_base = backoff_base
         self._local      = threading.local()
+        self._init_webhook()
         # Optional embedder. When set (by the daemon), write_enrichment persists
         # each note's embedding to notes.embedding, so:
         #   1. the correlation corpus reads vectors back instead of recomputing
@@ -1239,37 +1240,101 @@ class QuicksilverClient:
         pass
 
     # ── Webhook notification (SSE push to PWA) ────────────────────────────────
-    def _notify_webhook(self, note_id: str, enrichment: dict, status: str, event: str | None = None):
-        """POST to the PWA's /api/webhook so connected browsers get a live SSE
-        push. Best-effort: failures are logged but never propagate to the
-        caller. The enrichment itself was already persisted directly above —
-        /api/webhook only reads note_id (it looks up current state itself and
-        broadcasts that), so there's nothing to gain from re-sending the full
-        enrichment dict or recomputing a body_hash over the wire."""
+    #
+    # ONE worker, ONE connection, a bounded and coalescing queue.
+    #
+    # This used to start a thread per notification, each retrying with sleeps.
+    # Measured while hg_ui was down: 300 notifications for 40 notes started 300
+    # threads and made 900 connection attempts in five seconds -- exactly when a
+    # restart or a bulk re-enrichment makes outages and bursts coincide.
+    #
+    # Coalescing is safe because /api/webhook reads the note's CURRENT state and
+    # broadcasts that: five pending "note n changed" pushes are worth one. Ask
+    # answers are keyed by request, so two answers never collapse into one.
+    WEBHOOK_QUEUE_MAX = 200
+
+    def _init_webhook(self):
+        from collections import OrderedDict
+        self._wh_pending = OrderedDict()
+        self._wh_lock = threading.Lock()
+        self._wh_wake = threading.Event()
+        self._wh_thread = None
+        self._wh_session = None
+
+    def _push(self, path: str, key, body: dict):
+        """Queue one push; the newest body for a key wins, keeping its place in line."""
         if not self.webhook_url:
             return
+        if not hasattr(self, "_wh_lock"):
+            self._init_webhook()
+        with self._wh_lock:
+            k = (path, key)
+            if k in self._wh_pending:
+                self._wh_pending[k] = body
+            else:
+                self._wh_pending[k] = body
+                while len(self._wh_pending) > self.WEBHOOK_QUEUE_MAX:
+                    dropped, _ = self._wh_pending.popitem(last=False)
+                    log.debug(f"webhook queue full: dropped {dropped}")
+            if self._wh_thread is None or not self._wh_thread.is_alive():
+                self._wh_thread = threading.Thread(target=self._wh_run, name="webhook", daemon=True)
+                self._wh_thread.start()
+        self._wh_wake.set()
+
+    def _wh_run(self):
+        while True:
+            self._wh_wake.wait(60)
+            with self._wh_lock:
+                if not self._wh_pending:
+                    self._wh_wake.clear()
+                    continue
+                (path, key), body = next(iter(self._wh_pending.items()))
+            ok = self._wh_send(path, key, body)
+            with self._wh_lock:
+                # Remove it only if nothing newer replaced it while it was in flight.
+                if self._wh_pending.get((path, key)) is body:
+                    del self._wh_pending[(path, key)]
+            if not ok:
+                # The server is unreachable: the rest of the queue would fail the
+                # same way, so wait instead of spinning through it.
+                time.sleep(self.backoff_base * (2 ** self.max_retries))
+
+    def _wh_send(self, path: str, key, body: dict) -> bool:
+        """Post with retries. True when delivered or refused (4xx: retrying will not help), False when unreachable."""
+        if self._wh_session is None:
+            self._wh_session = requests.Session()
+        for attempt in range(self.max_retries):
+            try:
+                r = self._wh_session.post(f"{self.webhook_url}{path}", json=body, timeout=5)
+                if r.ok:
+                    log.debug(f"webhook {path} delivered for {key}")
+                else:
+                    log.warning(f"webhook {path} {r.status_code} for {key}")
+                return True
+            except Exception as e:
+                delay = self.backoff_base * (2 ** attempt)
+                log.debug(f"webhook attempt {attempt+1} failed: {e} — retry in {delay}s")
+                time.sleep(delay)
+        log.warning(f"webhook {path} failed for {key} after {self.max_retries} attempts")
+        return False
+
+    def flush_webhooks(self, timeout: float = 5.0) -> bool:
+        """Wait until the queue is empty (tests, shutdown). True if it emptied in time."""
+        end = time.time() + timeout
+        while time.time() < end:
+            with self._wh_lock:
+                if not self._wh_pending:
+                    return True
+            time.sleep(0.02)
+        return False
+
+    def _notify_webhook(self, note_id: str, enrichment: dict, status: str, event: str | None = None):
+        """Tell the PWA a note changed, so connected browsers get a live SSE push. Best-effort, never blocks: the
+        enrichment is already persisted, and /api/webhook only reads note_id (it looks up current state itself)."""
         body = {"note_id": note_id}
         if event:
             body["event"] = event        # e.g. "attachment_ready": refresh quietly, no toast
-        # Fire in a daemon thread so we never block the worker
-        import threading
-        def _post():
-            for attempt in range(self.max_retries):
-                try:
-                    r = requests.post(
-                        f"{self.webhook_url}/api/webhook",
-                        json=body, timeout=5)
-                    if r.ok:
-                        log.debug(f"webhook notified for {note_id}")
-                        return
-                    log.warning(f"webhook {r.status_code} for {note_id}")
-                    return  # 4xx — don't retry
-                except Exception as e:
-                    delay = self.backoff_base * (2 ** attempt)
-                    log.debug(f"webhook attempt {attempt+1} failed: {e} — retry in {delay}s")
-                    time.sleep(delay)
-            log.warning(f"webhook notification failed for {note_id} after {self.max_retries} attempts")
-        threading.Thread(target=_post, daemon=True).start()
+        self._push("/api/webhook", (note_id, event), body)
 
     # ── Ask your notes ─────────────────────────────────────────────────────
     def _ask_request_dict(self, row: sqlite3.Row) -> dict:
@@ -1335,27 +1400,8 @@ class QuicksilverClient:
     def _notify_ask_webhook(self, request_id: str, status: str,
                              answer: str | None, cited_note_ids: list | None,
                              error: str | None):
-        """POST the answer to /api/ask/answer so connected browsers get the
-        live SSE push. Best-effort, mirrors _notify_webhook exactly."""
-        if not self.webhook_url:
-            return
+        """POST the answer to /api/ask/answer so connected browsers get the live SSE push. Same queue as
+        _notify_webhook, keyed by request: a later status for the same question replaces an earlier one."""
         body = {"request_id": request_id, "status": status, "answer": answer,
                 "cited_note_ids": cited_note_ids or [], "error": error}
-        def _post():
-            for attempt in range(self.max_retries):
-                try:
-                    r = requests.post(f"{self.webhook_url}/api/ask/answer",
-                                      json=body, timeout=5)
-                    if r.ok:
-                        log.debug(f"ask webhook notified for {request_id}")
-                        return
-                    log.warning(f"ask webhook {r.status_code} for {request_id}")
-                    return
-                except Exception as e:
-                    delay = self.backoff_base * (2 ** attempt)
-                    log.debug(f"ask webhook attempt {attempt+1} failed: {e} — "
-                             f"retry in {delay}s")
-                    time.sleep(delay)
-            log.warning(f"ask webhook notification failed for {request_id} "
-                       f"after {self.max_retries} attempts")
-        threading.Thread(target=_post, daemon=True).start()
+        self._push("/api/ask/answer", request_id, body)

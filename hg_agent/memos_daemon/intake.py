@@ -387,8 +387,11 @@ def _shown_sender(sender: str, name: str = "") -> str:
     return (sender or "")[:24]
 
 
-def classify(sender: str, body: str) -> str:
-    """One word for what a message is. The order matters: an OTP that mentions a booking is still an OTP."""
+def classify(sender: str, body: str, now: datetime | None = None) -> str:
+    """One word for what a message is. The order matters: an OTP that mentions a booking is still an OTP.
+
+    `now` is the moment the message is judged at -- the same one the caller uses for everything else. Reading the
+    real clock here instead made a bill's due date count against a different day than the rest of take_sms."""
     b = " ".join((body or "").split())
     if not b:
         return "empty"
@@ -406,7 +409,7 @@ def classify(sender: str, body: str) -> str:
         return "delivered"
     if _CANCEL_RE.search(b):
         return "cancelled"
-    if sms.parse(b, sender, datetime.now())[0] is not None or sms.payment_evidence(b):
+    if sms.parse(b, sender, now or datetime.now())[0] is not None or sms.payment_evidence(b):
         return "bill"                                    # sms.scan owns bills and their payments
     if _TRAIN_RE.search(b) and (_TRN_RE.search(b) or _DOJ_RE.search(b)):
         return "train"
@@ -550,7 +553,7 @@ def take_sms(db, messages: list, now: datetime | None = None, cfg: dict | None =
             continue
         newest = max(newest, ms)
         stats["seen"] += 1
-        cls = classify(sender, body)
+        cls = classify(sender, body, now)
         if cls in ("empty", "otp", "promo", "bill", "spend"):
             stats["dropped"] += 1
             continue

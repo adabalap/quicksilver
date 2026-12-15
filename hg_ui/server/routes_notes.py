@@ -4,7 +4,7 @@ from flask import jsonify, request, abort
 
 import mediastore as _ms
 
-from .core import DB_PATH, MAX_BODY_CHARS, _broadcast, _hash, _nanoid, app, get_db, log
+from .core import DB_PATH, MAX_BODY_CHARS, _broadcast, _hash, _int_arg, _nanoid, _text, app, get_db, log
 from .highlights import strip_hl
 from .notes_common import _enqueue_calendar_deletions, _note_filters, _note_row
 from .trash import _trash_put
@@ -16,8 +16,8 @@ def list_notes():
     status = request.args.get("status")
     q      = request.args.get("q", "").strip()
     view   = request.args.get("filter", "")   # ""|archived|hidden
-    limit  = min(int(request.args.get("limit", 50)), 200)
-    offset = int(request.args.get("offset", 0))
+    limit  = _int_arg("limit", 50, 1, 200)
+    offset = _int_arg("offset", 0, 0)
 
     where, params = ["1=1"], []
     # Archive/Hidden visibility. Default main list shows neither. A search query
@@ -80,8 +80,10 @@ def list_notes():
 @app.route("/api/notes", methods=["POST"])
 def create_note():
     db = get_db()
-    data = request.get_json(force=True) or {}
-    body = (data.get("body") or "").strip()
+    data = request.get_json(force=True, silent=True) or {}
+    if not isinstance(data, dict) or _text(data.get("body")) is None:
+        return jsonify({"error": "bad_body", "message": "A note's body must be text."}), 400
+    body = _text(data.get("body")).strip()
     nt_req = data.get("note_type")
     nt_req = nt_req if nt_req in ("text", "checklist", "event") else "text"
     # A Quick Event carries a structured reminder — treat it as an 'event' note
@@ -155,7 +157,9 @@ def update_note(nid):
     db = get_db()
     row = db.execute("SELECT * FROM notes WHERE id=?", (nid,)).fetchone()
     if not row: abort(404)
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify({"error": "bad_request", "message": "Send the changes as a JSON object."}), 400
 
     if "title" in data:
         # The person's own title: wins over the agent's, is never overwritten by it, and an empty one hands the
@@ -164,6 +168,11 @@ def update_note(nid):
         db.execute("UPDATE notes SET user_title=? WHERE id=?", (ut, nid))
 
     if "body" in data:
+        # Text only. null is refused, not read as "": an edit carrying a null
+        # body (a client bug, a half-built request) would otherwise erase the
+        # note, and erasing is a choice a person makes, never a default.
+        if not isinstance(data["body"], str):
+            return jsonify({"error": "bad_body", "message": "A note's body must be text."}), 400
         new_body = data["body"].strip()
         if len(new_body) > MAX_BODY_CHARS:
             return jsonify({"error": f"note too long (max {MAX_BODY_CHARS:,} characters)"}), 413

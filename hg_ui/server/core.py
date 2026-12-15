@@ -36,6 +36,24 @@ AGENT_ALIVE_SECONDS = 210
 BASE_DIR = Path(__file__).resolve().parent.parent
 app = Flask(__name__, root_path=str(BASE_DIR), static_folder="static", template_folder="templates")
 
+
+# Every <int:...> in a route stops at SQLite's largest integer. Werkzeug's own
+# int converter takes any number of digits, and /api/followups/99999999999999999999/done
+# reached SQLite, which raised OverflowError: nine routes answered a 500 to an
+# id no row can have. Bounded here, such a URL simply does not match: a 404.
+# Installed before any route module is imported, since a rule binds its
+# converter when it is registered.
+from werkzeug.routing import IntegerConverter as _IntegerConverter
+
+
+class _SqliteInt(_IntegerConverter):
+    def __init__(self, url_map, *args, **kwargs):
+        kwargs.setdefault("max", 2**63 - 1)
+        super().__init__(url_map, *args, **kwargs)
+
+
+app.url_map.converters["int"] = _SqliteInt
+
 @app.after_request
 def _cors(resp):
     origin = request.headers.get("Origin")
@@ -85,6 +103,26 @@ _NOTES_UPDATED_TRIGGER = (
     "WHEN NEW.embedding IS OLD.embedding AND NEW.embed_model IS OLD.embed_model "
     "BEGIN UPDATE notes SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') "
     "WHERE id = NEW.id; END;")
+
+def _int_arg(name, default, lo=None, hi=None):
+    """A query-string integer, clamped. Junk ("abc", "") gives the default
+    instead of a 500: a bad URL is the client's mistake, not a server error."""
+    try:
+        v = int(request.args.get(name, default))
+    except (TypeError, ValueError):
+        v = default
+    if lo is not None:
+        v = max(lo, v)
+    if hi is not None:
+        v = min(hi, v)
+    return v
+
+
+def _text(v):
+    """A JSON value that should be text: None is empty, anything not a string
+    is refused by the caller (see _bad_text) rather than crashing on .strip()."""
+    return v if isinstance(v, str) else ("" if v is None else None)
+
 
 def _now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
