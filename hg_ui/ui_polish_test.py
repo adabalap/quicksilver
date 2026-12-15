@@ -572,6 +572,29 @@ try:
                               document.dispatchEvent(new Event('visibilitychange')); }""")
         pg.clock.run_for(1000); pg.wait_for_timeout(500)
         check(hits["stats"] > s0, "coming back refreshes the counts at once")
+
+        # A burst of changes (a bulk enrichment): one refresh per two seconds at
+        # most while visible, none while hidden, and one on return.
+        lists = {"n": 0}
+        pg.on("request", lambda r: "/api/notes?" in r.url and lists.__setitem__("n", lists["n"] + 1))
+        pg.clock.run_for(3000); pg.wait_for_timeout(300)
+        n0 = lists["n"]
+        for _ in range(60):
+            pg.evaluate("refreshSoon()"); pg.clock.run_for(400)
+        pg.clock.run_for(3000); pg.wait_for_timeout(500)
+        burst = lists["n"] - n0
+        check(1 <= burst <= 15, f"60 changes in 24 s refresh the list {burst} times, not 60")
+        pg.evaluate("""() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => true});
+                              document.dispatchEvent(new Event('visibilitychange')); }""")
+        n0 = lists["n"]
+        for _ in range(60):
+            pg.evaluate("refreshSoon()"); pg.clock.run_for(400)
+        pg.clock.run_for(3000); pg.wait_for_timeout(300)
+        check(lists["n"] == n0, f"…and not at all while hidden ({lists['n'] - n0})")
+        pg.evaluate("""() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => false});
+                              document.dispatchEvent(new Event('visibilitychange')); }""")
+        pg.clock.run_for(1000); pg.wait_for_timeout(500)
+        check(lists["n"] > n0, "…and coming back shows what changed while away")
         b.close()
 finally:
     srv.terminate()

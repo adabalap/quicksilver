@@ -1,15 +1,26 @@
 /* ═════════ SSE (never touches the editor layer) ═════════ */
-// Debounce refreshes: the agent can fire several events in quick succession
-// (a burst of enrichments). Coalesce them into one refresh so the feed doesn't
-// rebuild repeatedly — smoother, and avoids any flicker on rapid updates.
-let _refreshT = null;
+// One refresh for a burst of changes. The first change still shows within a
+// quarter second; after that, at most one refresh every REFRESH_GAP_MS.
+//
+// This was a 250 ms debounce, which only merges events closer together than
+// that. A bulk enrichment sends one every few hundred ms, so each became a full
+// refresh (notes, stats, home: three requests) -- 60 updates, 60 refreshes --
+// and the same again with the app hidden, where nobody could see them. Hidden,
+// a change now only marks the view stale; coming back refreshes it once.
+const REFRESH_GAP_MS = 2000;
+let _refreshT = null, _refreshAt = 0, _refreshStale = false;
 function refreshSoon(){
-  clearTimeout(_refreshT);
-  // A server-side change (create/update/delete/enrich from the agent) means our
-  // cached view lists may be stale — drop them so the refresh shows fresh data.
+  // A server-side change means cached view lists may be stale -- drop them so
+  // the next render shows fresh data.
   invalidateViewCache();
-  _refreshT = setTimeout(()=>{ refreshAll(); }, 250);
+  if (document.hidden){ _refreshStale = true; return; }
+  if (_refreshT) return;                       // one already queued: it will pick this change up
+  const wait = Math.max(250, _refreshAt + REFRESH_GAP_MS - Date.now());
+  _refreshT = setTimeout(()=>{ _refreshT = null; _refreshAt = Date.now(); refreshAll(); }, wait);
 }
+document.addEventListener("visibilitychange", ()=>{
+  if (!document.hidden && _refreshStale){ _refreshStale = false; refreshSoon(); }
+});
 /* ═════════ Notifications + app badge ═════════
    Both are strictly OPT-IN and best-effort: every call is wrapped so an
    unsupported browser, a denied permission, or an insecure origin degrades to
