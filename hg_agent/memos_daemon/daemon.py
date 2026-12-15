@@ -13,7 +13,6 @@ from .thermal import ThermalGuard
 from .media import Router as MediaRouter
 from .engine import GemmaEngine, _cfg_bool
 from .decision import decide
-from . import edits
 from .anchor import parse_anchor, user_text_of, text_hash, content_hash, _now_iso
 from .formatting import build_suggested, build_approved
 from .calendar_client import CalendarClient
@@ -30,6 +29,7 @@ from .parts.ask_jobs import AskJobsMixin
 from .parts.sources import SourcesMixin
 from .parts.indexing import IndexingMixin
 from .parts.corpus import CorpusMixin
+from .parts.relock import RelockMixin
 from .parts.dashboards import DashboardsMixin
 from .parts.todos import TodosMixin
 from .parts.followups import FollowupsMixin
@@ -41,7 +41,7 @@ from .ask_parse import _parse_ask_answer  # noqa: F401 -- re-exported: smoke_tes
 from .version import AGENT_VERSION  # noqa: F401 -- re-exported
 
 
-class MemosDaemon(JobQueueMixin, PeriodicMixin, RecoveryMixin, CalendarSyncMixin, MediaJobsMixin, AskJobsMixin, SourcesMixin, IndexingMixin, CorpusMixin, DashboardsMixin, TodosMixin, FollowupsMixin, SmsSourceMixin, BriefSourceMixin, CapturesSourceMixin, SavedSourceMixin):
+class MemosDaemon(JobQueueMixin, PeriodicMixin, RecoveryMixin, CalendarSyncMixin, MediaJobsMixin, AskJobsMixin, SourcesMixin, IndexingMixin, CorpusMixin, RelockMixin, DashboardsMixin, TodosMixin, FollowupsMixin, SmsSourceMixin, BriefSourceMixin, CapturesSourceMixin, SavedSourceMixin):
     def __init__(self, cfg):
         self.cfg = cfg
         self.running = True
@@ -474,16 +474,7 @@ class MemosDaemon(JobQueueMixin, PeriodicMixin, RecoveryMixin, CalendarSyncMixin
             except Exception as e:
                 log.error(f"  calendar (user reminder) skipped for {name}: {e}")
 
-        if (action == "reenrich" and self._backend == "quicksilver"
-                and note.get("status") == "approved" and self._cosmetic_edit(name, note.get("_body0", ""))):
-            # Only spelling, case or punctuation changed since the model last
-            # read this note (see edits.py): re-lock it without a model run.
-            # The search index still refreshes, so the fixed word is findable.
-            self.state.set(name, hash=content_hash((note.get("content") or "").strip()), seen=_now_iso())
-            self.state.bump("skipped"); self.state.save()
-            self._index_quietly(name)
-            log.info(f"  ✎ cosmetic edit, re-locked without the model: {name}")
-            return
+        if self._relock_if_cosmetic(action, name, note): return   # typo fix: no model run
         if action == "skip":
             self.state.bump("skipped")
             self.state.save()
@@ -495,24 +486,8 @@ class MemosDaemon(JobQueueMixin, PeriodicMixin, RecoveryMixin, CalendarSyncMixin
                 return
         self._handle(action, note)
         self.state.save()
-        # Dashboards update after every enrichment action (not on skip, which
-        # is the common case and would be wasteful).
-        if self.cfg["dashboard_enabled"]:
-            self._update_dashboard()
-        if self.cfg.get("connections_enabled"):
-            self._update_connections()
-        if self.cfg.get("todo_enabled", True):
-            self._update_todo_dashboard()
+        self._refresh_dashboards()   # after every enrichment action, never on skip
         log.info(f"  ▸ done {name}")
-
-    def _cosmetic_edit(self, name, body) -> bool:
-        try:
-            base = edits.baseline(self.memos._db(), name)
-            return base is not None and edits.is_cosmetic_edit(
-                base, body, float(self.cfg.get("reenrich_similarity_threshold", 0.90)))
-        except Exception as e:
-            log.debug(f"cosmetic-edit check skipped for {name}: {e}")
-            return False
 
     def _handle(self, action, note) -> bool:
         name = note.get("name", "?")
@@ -547,14 +522,7 @@ class MemosDaemon(JobQueueMixin, PeriodicMixin, RecoveryMixin, CalendarSyncMixin
                 self.state.set(name, status="approved",
                                hash=content_hash(cur_user), seen=_now_iso())
                 self.state.bump("approved")
-                # Fold this note in; discarding the corpus cost a full rebuild.
-                try:
-                    _t = db.execute("SELECT title FROM enrichments WHERE note_id=? "
-                                    "ORDER BY enriched_at DESC, rowid DESC LIMIT 1", (name,)).fetchone()
-                    _tags = [r[0] for r in db.execute("SELECT tag FROM tags WHERE note_id=?", (name,))]
-                    self._corpus_touch(name, cur_user, title=(_t[0] if _t else "") or "", tags=_tags)
-                except Exception:
-                    self._corpus_dirty = True
+                self._corpus_touch_from_db(name, cur_user, db)   # fold in; discarding cost a full rebuild
                 log.info(f"  ✅ approval recorded: {name}")
                 return True
             except Exception as e:
@@ -611,8 +579,7 @@ class MemosDaemon(JobQueueMixin, PeriodicMixin, RecoveryMixin, CalendarSyncMixin
                                    tags=enrichment.get("tags") or [])
                     self.state.note_succeeded(name)
                     self.state.bump("approved")
-                    self._corpus_touch(name, cur_user, title=(enrichment.get("title") or ""),
-                                       tags=(enrichment.get("tags") or []))
+                    self._corpus_touch_enriched(name, cur_user, enrichment)
                     log.info(f"  ✅ approved & finalized (QS): {name}")
                     try:
                         self._create_calendar_from_db(name, self.memos._db())
@@ -638,8 +605,7 @@ class MemosDaemon(JobQueueMixin, PeriodicMixin, RecoveryMixin, CalendarSyncMixin
                                tags=enrichment.get("tags") or [])
                 self.state.note_succeeded(name)
                 self.state.bump("approved")
-                self._corpus_touch(name, cur_user, title=(enrichment.get("title") or ""),
-                                   tags=(enrichment.get("tags") or []))
+                self._corpus_touch_enriched(name, cur_user, enrichment)
                 log.info(f"  ✅ approved & finalized: {name}")
                 try:
                     self.calendar.create_events_from_enrichment(enrichment, name)

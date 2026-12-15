@@ -12,6 +12,16 @@ class DashboardsMixin:
     # than silently failing the PATCH and burning a pending-write retry loop.
     _MEMOS_MAX_CONTENT = 8000   # leave 192 chars of headroom for safety
 
+    def _refresh_dashboards(self):
+        """Dashboards update after every enrichment action (not on skip, which
+        is the common case and would be wasteful)."""
+        if self.cfg["dashboard_enabled"]:
+            self._update_dashboard()
+        if self.cfg.get("connections_enabled"):
+            self._update_connections()
+        if self.cfg.get("todo_enabled", True):
+            self._update_todo_dashboard()
+
     def _truncate_for_memos(self, content: str, name: str) -> str:
         """Trim content to fit within Memos 8192-char limit.
 

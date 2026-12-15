@@ -155,6 +155,20 @@ class CorpusMixin:
             log.info(f"    corpus synced: {n_add} changed, {n_del} removed")
         return True
 
+    def _corpus_touch_enriched(self, name, text, enrichment):
+        self._corpus_touch(name, text, title=(enrichment.get("title") or ""),
+                           tags=(enrichment.get("tags") or []))
+
+    def _corpus_touch_from_db(self, name, text, db):
+        """_corpus_touch with the title and tags the note has in the database."""
+        try:
+            t = db.execute("SELECT title FROM enrichments WHERE note_id=? "
+                           "ORDER BY enriched_at DESC, rowid DESC LIMIT 1", (name,)).fetchone()
+            tags = [r[0] for r in db.execute("SELECT tag FROM tags WHERE note_id=?", (name,))]
+            self._corpus_touch(name, text, title=(t[0] if t else "") or "", tags=tags)
+        except Exception:
+            self._corpus_dirty = True
+
     def _build_corpus(self, focus_name: str = "", focus_text: str = "") -> Corpus:
         """Build the note corpus for relationship detection.
 

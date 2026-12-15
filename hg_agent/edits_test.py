@@ -111,9 +111,11 @@ class Agent:
     def _release_force(self, *a): pass
     def _create_calendar_from_db(self, *a, **k): pass
     def _index_quietly(self, nid): self.indexed.append(nid)
+    def _refresh_dashboards(self): pass
     def _handle(self, action, note): self.model_runs.append((note["name"], action)); return True
     _process_one = MemosDaemon._process_one
     _cosmetic_edit = MemosDaemon._cosmetic_edit
+    _relock_if_cosmetic = MemosDaemon._relock_if_cosmetic
 
 
 def agent_for(nid):
