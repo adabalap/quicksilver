@@ -285,8 +285,13 @@ class QuicksilverClient:
     # ── DB connection pool (per-thread) ───────────────────────────────────────
     def _db(self) -> sqlite3.Connection:
         if not hasattr(self._local, "conn") or self._local.conn is None:
-            conn = sqlite3.connect(self.db_path, check_same_thread=False)
+            # Wait up to 30 s for a lock, as the app does (server/core.py). The
+            # default is 5 s, so a longer write in the app (an import, a bulk
+            # merge) made the agent's write fail with "database is locked" --
+            # a lost heartbeat at best, a lost enrichment at worst.
+            conn = sqlite3.connect(self.db_path, check_same_thread=False, timeout=30.0)
             conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA busy_timeout=30000")
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA foreign_keys=ON")
             conn.execute("PRAGMA synchronous=NORMAL")

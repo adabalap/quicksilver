@@ -283,6 +283,13 @@ check("a decided text's words are cleared after the Undo window", all(not x["bod
 check("a text waiting 14 days is deleted", row("stale") is None)
 check("a save from Medha is never touched", row("med")["body"] == "keep me")
 check("waiting texts inside the window keep their words", row(keep)["body"] != "")
+ancient = (datetime.now(timezone.utc) - timedelta(days=intake.LEARN_DAYS + 1)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+db.execute("INSERT INTO saved_captures (fp, body, source, decision, decided_at, meta) VALUES ('oldlearn','','sms','discarded',?,'{}')", (ancient,))
+db.commit()
+k = intake.housekeep(db)
+check(f"a decided text older than {intake.LEARN_DAYS} days is forgotten, so the table stops growing",
+      row("oldlearn") is None and k["forgotten"] >= 1, str(k))
+check("…while recent decisions stay, for learning", any(x["decision"] for x in sms_rows()))
 
 section("Forget")
 n = intake.forget(db)
@@ -294,7 +301,7 @@ section("Before the app has added the columns")
 bare = sqlite3.connect(":memory:"); bare.row_factory = sqlite3.Row
 bare.execute("CREATE TABLE saved_captures (fp TEXT PRIMARY KEY, body TEXT)")
 check("nothing is written", intake.take_sms(bare, [msg("+91987", "x on Sat", T)], NOW)["seen"] == 0
-      and intake.propose_waiting(bare, NOW) == 0 and intake.housekeep(bare) == {"cleared": 0, "expired": 0})
+      and intake.propose_waiting(bare, NOW) == 0 and intake.housekeep(bare) == {"cleared": 0, "expired": 0, "forgotten": 0})
 
 print(f"\n{G if not _bad else R}{_ok} passed, {_bad} failed{X}")
 sys.exit(1 if _bad else 0)

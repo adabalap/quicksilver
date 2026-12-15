@@ -95,7 +95,7 @@ class SavedSourceMixin:
         now = datetime.now()
         made = intake.propose_waiting(db, now, draft=draft, model_budget=budget)
         judged = intake.judge_waiting(db, now, draft, budget=max(0, budget - min(made, budget)))
-        kept = {"cleared": 0, "expired": 0}
+        kept = {"cleared": 0, "expired": 0, "forgotten": 0}
         # Retention windows are a day and two weeks: sweeping every half hour is
         # exact enough, and sweeping every minute was two writes a minute.
         if now_t - getattr(self, "_intake_kept", 0.0) >= 1800:

@@ -36,6 +36,7 @@ from . import sms
 
 RETAIN_WAITING_DAYS = 14        # an SMS nobody decided on is deleted after this
 CLEAR_DECIDED_HOURS = 24        # the text of a decided SMS is cleared after this (the Undo window)
+LEARN_DAYS = 90                 # a decided SMS row (no text by then) is kept this long, for learning, then deleted
 MUTE_AFTER_REJECTIONS = 3       # this many discards from one sender, and none kept: stop proposing from it
 FIRST_LOOK_DAYS = 2             # when intake first sees the inbox, only messages this recent are read
 MAX_BODY = 2000
@@ -658,7 +659,7 @@ def judge_waiting(db, now: datetime, draft, budget: int = 2) -> int:
 
 def housekeep(db, now: datetime | None = None) -> dict:
     """Keep a message's text only as long as it is useful. Saves from Medha are never touched here."""
-    out = {"cleared": 0, "expired": 0}
+    out = {"cleared": 0, "expired": 0, "forgotten": 0}
     if not columns_ready(db):
         return out
     if now is None:
@@ -671,6 +672,11 @@ def housekeep(db, now: datetime | None = None) -> dict:
                                 "AND body<>'' AND decided_at < ?", (cut_decided,)).rowcount
     out["expired"] = db.execute("DELETE FROM saved_captures WHERE source='sms' AND decision IS NULL AND created_at < ?",
                                 (cut_waiting,)).rowcount
+    # A decided row keeps no text, only what learning needs (who sent it, what you chose). Kept for ever, every new
+    # text scanned more of them; a sender you rejected three times a season ago is not one to mute today either.
+    cut_learn = (now_utc - timedelta(days=LEARN_DAYS)).strftime("%Y-%m-%dT%H:%M:%S")
+    out["forgotten"] = db.execute("DELETE FROM saved_captures WHERE source='sms' AND decision IS NOT NULL AND decided_at < ?",
+                                  (cut_learn,)).rowcount
     db.commit()
     return out
 
