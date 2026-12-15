@@ -13,6 +13,7 @@ from .thermal import ThermalGuard
 from .media import Router as MediaRouter
 from .engine import GemmaEngine, _cfg_bool
 from .decision import decide
+from . import edits
 from .anchor import parse_anchor, user_text_of, text_hash, content_hash, _now_iso
 from .formatting import build_suggested, build_approved
 from .calendar_client import CalendarClient
@@ -473,6 +474,16 @@ class MemosDaemon(JobQueueMixin, PeriodicMixin, RecoveryMixin, CalendarSyncMixin
             except Exception as e:
                 log.error(f"  calendar (user reminder) skipped for {name}: {e}")
 
+        if (action == "reenrich" and self._backend == "quicksilver"
+                and note.get("status") == "approved" and self._cosmetic_edit(name, note.get("_body0", ""))):
+            # Only spelling, case or punctuation changed since the model last
+            # read this note (see edits.py): re-lock it without a model run.
+            # The search index still refreshes, so the fixed word is findable.
+            self.state.set(name, hash=content_hash((note.get("content") or "").strip()), seen=_now_iso())
+            self.state.bump("skipped"); self.state.save()
+            self._index_quietly(name)
+            log.info(f"  ✎ cosmetic edit, re-locked without the model: {name}")
+            return
         if action == "skip":
             self.state.bump("skipped")
             self.state.save()
@@ -493,6 +504,15 @@ class MemosDaemon(JobQueueMixin, PeriodicMixin, RecoveryMixin, CalendarSyncMixin
         if self.cfg.get("todo_enabled", True):
             self._update_todo_dashboard()
         log.info(f"  ▸ done {name}")
+
+    def _cosmetic_edit(self, name, body) -> bool:
+        try:
+            base = edits.baseline(self.memos._db(), name)
+            return base is not None and edits.is_cosmetic_edit(
+                base, body, float(self.cfg.get("reenrich_similarity_threshold", 0.90)))
+        except Exception as e:
+            log.debug(f"cosmetic-edit check skipped for {name}: {e}")
+            return False
 
     def _handle(self, action, note) -> bool:
         name = note.get("name", "?")

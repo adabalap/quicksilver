@@ -5,6 +5,7 @@ from flask import jsonify, request, abort
 import mediastore as _ms
 
 from .core import DB_PATH, MAX_BODY_CHARS, _add_revision, _broadcast, _hash, _int_arg, _nanoid, _text, app, get_db, log
+from . import edits as _edits
 from .highlights import strip_hl
 from .notes_common import _enqueue_calendar_deletions, _note_filters, _note_row
 from .trash import _trash_put
@@ -223,6 +224,17 @@ def update_note(nid):
                               request.args.get("commit", ""))).lower() in ("1","true","yes")
             if _committing:
                 new_status = "force"          # close / explicit → enrich now
+                # Closing the editor after fixing only spelling, case or
+                # punctuation of an approved note: the model already read these
+                # words, so re-running it (tens of seconds of phone CPU) would
+                # change nothing. Back to approved instead; the agent re-locks
+                # it by the same test. Anything else -- a word added or removed,
+                # a number, a line, a checkbox -- still re-enriches, and so does
+                # Run AI now, which never comes through here.
+                if cur_status in ("approved", "dirty"):
+                    base = _edits.baseline(db, nid)
+                    if base is not None and _edits.is_cosmetic_edit(base, new_body):
+                        new_status = "approved"
             elif cur_status == "raw":
                 # Never enriched. The editor's autosave says so (`autosave`): the note is still being written, so
                 # hold it as 'dirty' like any other open note and let the commit (editor close / Run AI now)
