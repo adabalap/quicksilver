@@ -124,6 +124,27 @@ def _text(v):
     return v if isinstance(v, str) else ("" if v is None else None)
 
 
+REVISIONS_KEPT = 30   # the history sheet lists the newest 30 (trash.note_revisions); older ones were unreachable
+
+
+def _add_revision(db, nid, body, kind="edit"):
+    """Record a note's previous text, keeping its history bounded.
+
+    Every edit, restore and merge added a row and none was ever removed, while
+    the history sheet shows only the newest 30. Older ones are dropped -- except
+    the newest 'edit', which is how the app and the agent know a person has
+    edited the note (and so must not overwrite it with a polished rewrite)."""
+    db.execute("INSERT INTO revisions (id, note_id, body, kind) VALUES (?,?,?,?)", (_nanoid(10), nid, body, kind))
+    db.execute(PRUNE_REVISIONS_SQL, (nid, nid, REVISIONS_KEPT, nid))
+
+
+# Shared with hg_agent (qs_client.PRUNE_REVISIONS_SQL). Keep the two identical.
+PRUNE_REVISIONS_SQL = (
+    "DELETE FROM revisions WHERE note_id=? AND id NOT IN ("
+    "SELECT id FROM revisions WHERE note_id=? ORDER BY created_at DESC, rowid DESC LIMIT ?) "
+    "AND id IS NOT (SELECT id FROM revisions WHERE note_id=? AND kind='edit' ORDER BY created_at DESC, rowid DESC LIMIT 1)")
+
+
 def _now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 

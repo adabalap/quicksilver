@@ -182,8 +182,13 @@ class SourcesMixin:
                     self._reindex_batch()          # passage index catch-up (bounded, thermal-aware)
                     # Pruning removes jobs days old: hourly is plenty, and minutely was
                     # a write transaction every minute of the day for nothing to delete.
-                    if getattr(self, "jobs", None) is not None and now - last_prune >= 3600:
-                        self.jobs.prune()
+                    if now - last_prune >= 3600:
+                        if getattr(self, "jobs", None) is not None:
+                            self.jobs.prune()
+                        if hasattr(self.memos, "prune_history"):
+                            gone = self.memos.prune_history()
+                            if any(gone.values()):
+                                log.info(f"  🧹 history trimmed: {gone}")
                         last_prune = now
                 except Exception as e:
                     log.debug(f"reindex/prune skipped: {e}")

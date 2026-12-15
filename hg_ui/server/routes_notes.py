@@ -4,7 +4,7 @@ from flask import jsonify, request, abort
 
 import mediastore as _ms
 
-from .core import DB_PATH, MAX_BODY_CHARS, _broadcast, _hash, _int_arg, _nanoid, _text, app, get_db, log
+from .core import DB_PATH, MAX_BODY_CHARS, _add_revision, _broadcast, _hash, _int_arg, _nanoid, _text, app, get_db, log
 from .highlights import strip_hl
 from .notes_common import _enqueue_calendar_deletions, _note_filters, _note_row
 from .trash import _trash_put
@@ -190,9 +190,7 @@ def update_note(nid):
         # while status is already 'force', which must NOT create more snapshots).
         # Highlight-only changes never get a revision.
         if (not annotation_only) and cur_status == "approved" and new_body != prev_body:
-            db.execute(
-                "INSERT INTO revisions (id, note_id, body, kind) VALUES (?,?,?,?)",
-                (_nanoid(10), nid, prev_body, "edit"))
+            _add_revision(db, nid, prev_body, "edit")
         db.execute("UPDATE notes SET body=? WHERE id=?", (new_body, nid))
         new_hash = _hash(new_body)
         # Editing an enriched note (approved/pending/force) queues re-processing
@@ -310,10 +308,7 @@ def update_note(nid):
                     # override is "edit" (before your edit); adopting the AI's
                     # polished text verbatim is "pre_adopt" (before AI rewrite).
                     rev_kind = "edit" if override else "pre_adopt"
-                    db.execute(
-                        "INSERT INTO revisions (id, note_id, body, kind) "
-                        "VALUES (?,?,?,?)",
-                        (_nanoid(10), nid, body_now, rev_kind))
+                    _add_revision(db, nid, body_now, rev_kind)
                     db.execute("UPDATE notes SET body=? WHERE id=?",
                                (target, nid))
                     db.execute(

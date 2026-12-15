@@ -7,7 +7,7 @@ from flask import jsonify, abort
 
 import mediastore as _ms
 
-from .core import DB_PATH, _broadcast, _nanoid, app, get_db, log
+from .core import DB_PATH, _add_revision, _broadcast, app, get_db, log
 from .notes_common import _note_row
 
 
@@ -167,8 +167,7 @@ def restore_revision(nid, rid):
     if restored == cur_body:
         return jsonify({"ok": True, "unchanged": True})
     # Snapshot the current body first so the restore is reversible.
-    db.execute("INSERT INTO revisions (id, note_id, body, kind) VALUES (?,?,?,?)",
-               (_nanoid(10), nid, cur_body, "edit"))
+    _add_revision(db, nid, cur_body, "edit")
     db.execute("UPDATE notes SET body=? WHERE id=?", (restored, nid))
     # Treat the restored text like a user edit: queue re-enrichment, mark edited.
     db.execute("UPDATE note_state SET status='force', failures=0 WHERE note_id=?", (nid,))

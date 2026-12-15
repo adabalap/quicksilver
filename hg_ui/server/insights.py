@@ -4,7 +4,7 @@ import sqlite3
 from flask import jsonify, request, abort
 
 from .attachments import _note_changed
-from .core import (MAX_BODY_CHARS, _broadcast, _hash, _nanoid, _settings_json, _settings_put, app, get_db, log)
+from .core import (MAX_BODY_CHARS, _add_revision, _broadcast, _hash, _nanoid, _settings_json, _settings_put, app, get_db, log)
 from .notes_common import _FILTER_TYPES
 from .trash import _trash_put
 
@@ -143,8 +143,7 @@ def duplicates_merge(did):
         return jsonify({"error": "the merged note would be too long"}), 413
     try:
         if new_body != kb:
-            db.execute("INSERT INTO revisions (id, note_id, body, kind) VALUES (?,?,?,?)",
-                       (_nanoid(10), keep, kn["body"] or "", "edit"))
+            _add_revision(db, keep, kn["body"] or "", "edit")
             db.execute("UPDATE notes SET body=? WHERE id=?", (new_body, keep))
             db.execute("INSERT INTO note_state (note_id, status, body_hash) VALUES (?,?,?) "
                        "ON CONFLICT(note_id) DO UPDATE SET status='force', body_hash=excluded.body_hash",

@@ -31,6 +31,7 @@ import sqlite3
 import string
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator
 
@@ -84,6 +85,18 @@ def _atomic(fn):
     return wrapper
 
 
+REVISIONS_KEPT = 30      # = hg_ui server/core.py REVISIONS_KEPT
+ENRICHMENTS_KEPT = 2
+# Identical to hg_ui server/core.py PRUNE_REVISIONS_SQL (history_bounds_test checks the two match).
+PRUNE_REVISIONS_SQL = (
+    "DELETE FROM revisions WHERE note_id=? AND id NOT IN ("
+    "SELECT id FROM revisions WHERE note_id=? ORDER BY created_at DESC, rowid DESC LIMIT ?) "
+    "AND id IS NOT (SELECT id FROM revisions WHERE note_id=? AND kind='edit' ORDER BY created_at DESC, rowid DESC LIMIT 1)")
+PRUNE_ENRICHMENTS_SQL = (
+    "DELETE FROM enrichments WHERE note_id=? AND id NOT IN ("
+    "SELECT id FROM enrichments WHERE note_id=? ORDER BY enriched_at DESC, rowid DESC LIMIT ?)")
+
+
 class QuicksilverClient:
     """Drop-in replacement for MemosClient. The daemon uses self.memos which
     is assigned either a MemosClient or a QuicksilverClient depending on config.
@@ -92,6 +105,28 @@ class QuicksilverClient:
     with WAL mode); we use a threading.local() pool so each worker thread gets
     its own connection.
     """
+
+    def prune_history(self, now=None, ask_days: int = 30) -> dict:
+        """Hourly: keep history tables bounded in databases written before the per-write pruning, and drop finished
+        questions. An answer is only ever fetched while its question is open (the chat keeps its own history), and
+        each row carries the note excerpts the model was given."""
+        db = self._db()
+        now = now or datetime.now(timezone.utc)
+        out = {}
+        out["enrichments"] = db.execute(
+            "DELETE FROM enrichments WHERE id IN (SELECT id FROM (SELECT id, ROW_NUMBER() OVER "
+            "(PARTITION BY note_id ORDER BY enriched_at DESC, rowid DESC) rn FROM enrichments) WHERE rn > ?)",
+            (ENRICHMENTS_KEPT,)).rowcount
+        out["revisions"] = db.execute(
+            "DELETE FROM revisions WHERE id IN (SELECT id FROM (SELECT id, note_id, kind, ROW_NUMBER() OVER "
+            "(PARTITION BY note_id ORDER BY created_at DESC, rowid DESC) rn FROM revisions) r WHERE rn > ? "
+            "AND id IS NOT (SELECT id FROM revisions x WHERE x.note_id=r.note_id AND x.kind='edit' "
+            "ORDER BY created_at DESC, rowid DESC LIMIT 1))", (REVISIONS_KEPT,)).rowcount
+        cut = (now - timedelta(days=ask_days)).strftime("%Y-%m-%dT%H:%M:%S")
+        out["asks"] = db.execute("DELETE FROM ask_requests WHERE status IN ('done','error') AND created_at < ?",
+                                 (cut,)).rowcount
+        db.commit()
+        return out
 
     # Expose sentinel at class level so existing `MemosClient.PATCH_PERMANENT_ERROR`
     # checks work if callers do `type(self.memos).PATCH_PERMANENT_ERROR`.
@@ -547,6 +582,11 @@ class QuicksilverClient:
               enrichment.get("priority"),
               enrichment.get("_schema_version", "2.1"),
               1 if allow_polish else 0))
+        # Every run added a full row (title, summary, the polished rewrite) and none
+        # was removed, while every reader takes the newest. Two are kept: the
+        # newest, and the one before, which medha_brief falls back to for a title
+        # when the newest has none.
+        db.execute(PRUNE_ENRICHMENTS_SQL, (note_id, note_id, ENRICHMENTS_KEPT))
 
         # Action items — replace, but NEVER resurrect what the user dismissed.
         # The AI re-extracts the same tasks from unchanged text on every run, so
@@ -1213,6 +1253,7 @@ class QuicksilverClient:
         db.execute(
             "INSERT INTO revisions (id, note_id, body, kind) VALUES (?,?,?,?)",
             (_nanoid(10), note_id, cur_body, "pre_adopt"))
+        db.execute(PRUNE_REVISIONS_SQL, (note_id, note_id, REVISIONS_KEPT, note_id))
         db.execute("UPDATE notes SET body=? WHERE id=?", (polished, note_id))
         db.commit()
         log.info(f"adopt_polished {note_id}: polished text is now the note body "
