@@ -161,3 +161,29 @@
 .g-lnk{appearance:none;border:none;background:none;cursor:pointer;color:var(--violet);
   font:700 12px var(--fb);padding:2px 4px}
 .g-count{font-size:12px;color:var(--mut);margin:-2px 0 8px}
+
+/* Share to Quicksilver: the sheet a shared link or text opens. */
+.si{display:flex;flex-direction:column;gap:10px}
+.si-what{padding:2px 0}
+.si-what .c-link{font-size:13px;padding:6px 10px}
+.si-text{font-family:var(--fb);font-size:14px;color:var(--ink2)}
+.si-dup{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:12px;font-size:13px;
+  background:color-mix(in srgb,var(--amber) 10%,var(--card));border:1px solid color-mix(in srgb,var(--amber) 35%,var(--line));color:var(--ink2)}
+.si-dup span{flex:1;min-width:0}
+.si-open{border:1px solid var(--line2);background:var(--card);color:var(--ink);border-radius:10px;padding:6px 12px;font:600 13px var(--fd)}
+.si-srch{display:flex;align-items:center;gap:8px;padding:0 12px;height:48px;border-radius:14px;border:1.5px solid var(--violet);
+  background:var(--card);color:var(--mut)}
+.si-srch input{flex:1;min-width:0;border:0;outline:0;background:transparent;font:500 15px var(--fd);color:var(--ink)}
+.si-lbl{font:600 12px var(--fd);color:var(--mut);margin-top:4px}
+.si-list{display:flex;flex-direction:column;gap:6px}
+.si-row{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:12px;border-radius:12px;
+  border:1px solid var(--line);background:var(--card);color:var(--ink);font:500 14px var(--fd);cursor:pointer}
+.si-row.on{border-color:var(--violet);background:var(--prism-soft)}
+.si-ic{flex:none;display:inline-flex;color:var(--mut)}
+.si-row.on .si-ic,.si-tick{color:var(--violet)}
+.si-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.si-why{flex:none;font:400 12px var(--fd);color:var(--mut)}
+.si-tick{flex:none;display:inline-flex}
+.si-new{border-style:dashed}
+.si-extra{height:44px;border-radius:12px;border:1px solid var(--line2);background:var(--card);padding:0 12px;font:400 14px var(--fd);color:var(--ink)}
+.si-wait{font:400 13px var(--fd);color:var(--mut);padding:8px 2px}

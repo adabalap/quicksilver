@@ -413,6 +413,12 @@ def share_target():
     text = (request.args.get("text") or "").strip()
     title = (request.args.get("title") or "").strip()
     url = (request.args.get("url") or "").strip()
+    # Text and links open the share sheet: choose the note to add it to.
+    # Only if that cannot run (an older database) does a share become a new note.
+    from .share_in import take_share
+    to = take_share(title, text, url) if (title or text or url) else None
+    if to:
+        return redirect(to)
     parts = [p for p in (title, text, url) if p]
     body = "\n\n".join(parts).strip()
     if body:
@@ -439,6 +445,11 @@ def share_target_post():
     files = request.files.getlist("media")[:8]
     if not body and not files:
         return redirect("/")
+    if body and not any(fl.filename for fl in files):     # text or a link, no files: the share sheet
+        from .share_in import take_share
+        to = take_share(f.get("title") or "", f.get("text") or "", f.get("url") or "")
+        if to:
+            return redirect(to)
     db = get_db()
     nid = _nanoid()
     db.execute("INSERT INTO notes (id, body) VALUES (?,?)", (nid, body))

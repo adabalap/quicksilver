@@ -84,6 +84,7 @@ function _cardHtml(n, ci, _firstPaint){
       <div class="c-foot">
         <span>${n._pending?"⚡ ":""}${relTime(n.updated_at)}</span>
         ${tag?`<span style="color:var(--violet);font-weight:600">#${esc(tag)}</span>`:""}
+        ${(()=>{ const k = ((n.body||"").match(URL_RE)||[]).length; return k >= 2 ? `<span class="c-links">${svgIcon("weblink",11)} ${k}</span>` : ""; })()}
         ${isCl?clProg:(open?`<span class="c-tasks"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M9 11l3 3L22 4"/></svg>${open}</span>`:"")}
       </div>
       <div class="c-actions" role="group" aria-label="Quick actions">

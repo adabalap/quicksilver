@@ -59,9 +59,9 @@ try:
 
     # ── share target with files ───────────────────────────────────────────────
     r = requests.post(B + "/share-target", data={"title": "Great article", "text": "Worth a read", "url": "https://example.com/a"}, allow_redirects=False)
-    check(r.status_code == 302 and "/?shared=" in r.headers["Location"], "text share redirects to the new note")
-    nid = r.headers["Location"].split("shared=")[1]
-    check("Worth a read" in requests.get(f"{B}/api/notes/{nid}").json()["body"], "…with the shared text")
+    check(r.status_code == 302 and "/?share=" in r.headers["Location"], "a text or link share opens the share sheet (choose the note it goes to)")
+    fp = r.headers["Location"].split("share=")[1]
+    check("Worth a read" in requests.get(f"{B}/api/share/{fp}").json()["body"], "…with the shared text")
     r = requests.post(B + "/share-target", files=[("media", ("a.png", PNG, "image/png"))], allow_redirects=False)
     nid = r.headers["Location"].split("shared=")[1]
     n = requests.get(f"{B}/api/notes/{nid}").json()
@@ -95,7 +95,9 @@ try:
         pg = ctx.new_page(); errs = []
         pg.on("pageerror", lambda e: errs.append(str(e)))
 
-        # tour for a newcomer (fewer than 3 notes would be needed; here 3 exist → none)
+        # tour for a newcomer (fewer than 3 notes would be needed; here 3 exist → none).
+        # A text share no longer makes a note (it opens the share sheet), so one is added here.
+        requests.post(B + "/api/notes", json={"body": "Groceries for the week"})
         pg.goto(B + "/"); pg.wait_for_timeout(2600)
         check(not errs, f"no script errors on load: {errs[:2]}")
         check(pg.locator("#tour.on").count() == 0, "the tour doesn't greet someone who already has notes")
@@ -191,9 +193,16 @@ try:
         check(pg.locator("#editor.on, .editor.on, #edText").first.is_visible() and "new=" not in pg.url, "?new=text opens the editor and tidies the URL")
         pg.goto(B + "/?ask=1"); pg.wait_for_timeout(1800)
         check(pg.evaluate("S.askMode") is True, "?ask=1 opens Ask")
-        shared_id = requests.post(B + "/share-target", data={"text": "From another app"}, allow_redirects=False).headers["Location"].split("shared=")[1]
+        shared_id = requests.post(B + "/share-target", data={"text": "From another app"}, files=[("media", ("a.png", PNG, "image/png"))],
+                                  allow_redirects=False).headers["Location"].split("shared=")[1]
         pg.goto(B + "/?shared=" + shared_id); pg.wait_for_timeout(2200)
-        check(pg.evaluate("S.cur && S.cur.id") == shared_id and "shared=" not in pg.url, "?shared= lands on the new note")
+        check(pg.evaluate("S.cur && S.cur.id") == shared_id and "shared=" not in pg.url, "?shared= lands on the new note (a shared photo)")
+        share_fp = requests.post(B + "/share-target", data={"text": "From another app"}, allow_redirects=False).headers["Location"].split("share=")[1]
+        pg.goto(B + "/?share=" + share_fp); pg.wait_for_timeout(2200)
+        check(pg.locator("#addSheet.on").count() == 1 and "share=" not in pg.url, "?share= opens the share sheet and tidies the URL")
+        pg.evaluate("closeShareIn()")
+        for it in requests.get(f"{B}/api/saved").json()["items"]:      # keep Arrived empty for the scroll check below
+            requests.post(f"{B}/api/saved/{it['fp']}/decide", json={"as": "discard"})
         # ── refreshes don't flash or lose your place
         pg.goto(B + "/"); pg.wait_for_timeout(2400)
         for i in range(30):
@@ -202,9 +211,13 @@ try:
         pg.evaluate("document.querySelector('.main').scrollTop = 600"); pg.wait_for_timeout(200)
         pg.evaluate("document.querySelector('#feed .card').__keep = 'same node'")
         y0 = pg.evaluate("document.querySelector('.main').scrollTop")
+        # What you see must not move: the card in view stays where it was on screen. (scrollTop itself may
+        # change -- the browser's scroll anchoring shifts it when a line appears above, e.g. "N notes saved".)
+        seen = pg.evaluate("(() => { const c = [...document.querySelectorAll('#feed .card')].find(c => c.getBoundingClientRect().top > 60); return [c.dataset.id, c.getBoundingClientRect().top]; })()")
         pg.evaluate("refreshAll()"); pg.wait_for_timeout(1200)
         check(pg.evaluate("document.querySelector('#feed .card').__keep") == "same node", "an unchanged refresh leaves the cards untouched (no flash)")
-        check(abs(pg.evaluate("document.querySelector('.main').scrollTop") - y0) < 2 and y0 > 100, f"…and the scroll position holds ({y0})")
+        top1 = pg.evaluate(f"document.querySelector('#feed .card[data-id=\"{seen[0]}\"]').getBoundingClientRect().top")
+        check(abs(top1 - seen[1]) < 2 and y0 > 100, f"…and the card you were looking at stays put ({seen[1]:.0f} -> {top1:.0f})")
         requests.post(B + "/api/notes", json={"body": "A brand new note that arrives during a refresh"})
         pg.evaluate("invalidateViewCache(); refreshAll()"); pg.wait_for_timeout(1500)
         check("brand new note" in pg.locator("#feed").inner_text() and abs(pg.evaluate("document.querySelector('.main').scrollTop") - y0) < 80, "a new note appears without throwing you back to the top")

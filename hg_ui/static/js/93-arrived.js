@@ -39,6 +39,7 @@ function svLink(it){
   return `<a class="sv-link" href="${esc(u)}" target="_blank" rel="noopener noreferrer">Open ${esc(host)} ↗</a>`;
 }
 function svFrom(it){
+  if (it.source === "share") return "You shared" + (it.origin && it.origin !== "Shared" ? " from " + it.origin : "");
   if (it.source !== "sms") return it.origin || "A notification";
   return "Text from " + (it.origin || (it.meta && it.meta.personal ? "a person" : "a business"));
 }
@@ -59,8 +60,9 @@ function svCard(it){
     ${it.body ? `<div class="sv-body">${esc(it.body)}</div>` : ""}
     ${it.truncated ? `<div class="sv-cut">Medha kept the first part only — the message was longer.</div>` : ""}
     ${svLink(it)}
-    ${svPrimary(it)}
-    ${p?`<div class="sv-or">Or save it as</div>`:""}
+    ${it.source === "share" ? `<button class="sv-go" data-si-reopen="${fp}">${svgIcon("search", 16)} Add to a note…</button>
+      <div class="sv-or">Or save it as</div>` : svPrimary(it)}
+    ${p && it.source !== "share" ?`<div class="sv-or">Or save it as</div>`:""}
     <div class="sv-kinds" role="group" aria-label="Save it as">
       ${chip("note","Note")}
       ${chip("checklist", it.lines>=2

@@ -326,3 +326,4 @@ mark.hl-b{background:rgba(56,189,248,.42);box-shadow:inset 0 -2px 0 rgba(2,132,1
 .c-link i{font-style:normal;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .c-link .ic{flex:none;color:var(--mut)}
 .c-link-more{font-family:var(--fm);font-size:11px;color:var(--mut)}
+.c-links{display:inline-flex;align-items:center;gap:3px}

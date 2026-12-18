@@ -58,7 +58,7 @@ check(not cyc, f"no import cycles between server modules: {cyc}")
 # 95 -> 98: /api/captures, /api/captures/scan, /api/captures/forget.
 # This number is a tripwire, not a fact about the design -- it is here so
 # that adding a route is a deliberate act. Bump it WITH the routes.
-check(len(list(qs.app.url_map.iter_rules())) == 103, f"the app serves 103 URL rules (got {len(list(qs.app.url_map.iter_rules()))})")
+check(len(list(qs.app.url_map.iter_rules())) == 104, f"the app serves 104 URL rules (got {len(list(qs.app.url_map.iter_rules()))})")
 
 # API_LEVEL (Python) and API_NEED (the page) are what let the page notice it is
 # newer than the running server and say "restart hg_ui" instead of letting an

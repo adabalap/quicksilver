@@ -31,6 +31,7 @@ const BACK_LAYERS = [
   { id:"tplSheet",   close:()=>$("tplSheet").classList.remove("on") },
   { id:"errSheet",   close:()=>$("errSheet")?.classList.remove("on") },
   { id:"tagsSheet",  close:()=>$("tagsSheet").classList.remove("on") },
+  { id:"addSheet",   close:()=>closeShareIn() },
   { id:"pulseSheet", close:()=>$("pulseSheet").classList.remove("on") },
   { id:"dSheet",     close:()=>closeDetail() },
   { id:"menuLayer",  close:()=>$("menuLayer").classList.remove("on") },

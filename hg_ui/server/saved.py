@@ -158,7 +158,7 @@ def _waiting_where(db):
     # when the phone is cool). It is not shown: an inbox of unread texts with no
     # suggestion is exactly the noise this feature exists to remove.
     if _has_intake(db):
-        return "decision IS NULL AND (source='medha' OR proposal IS NOT NULL)"
+        return "decision IS NULL AND (source IN ('medha','share') OR proposal IS NOT NULL)"
     return "decision IS NULL"
 
 
@@ -230,6 +230,10 @@ def decide_saved(fp):
     # whitespace only: a title is one line someone typed, unlike the body.
     title = (data["title"] if isinstance(data.get("title"), str) else r["title"]).strip()
     body = r["body"]
+    # A line of the person's own, typed in the share sheet ("for the weekend").
+    extra = data.get("extra").strip()[:2000] if isinstance(data.get("extra"), str) else ""
+    if extra:
+        body = (body.rstrip("\n") + "\n" + extra) if body.strip() else extra
 
     date = ""
     if kind == "reminder":

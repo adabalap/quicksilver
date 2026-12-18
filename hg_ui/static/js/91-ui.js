@@ -265,11 +265,13 @@ document.addEventListener("keydown", e=>{
 // ── Launch from a shortcut or the share sheet ────────────────────────────────
 function launchFromUrl(){
   let q; try { q = new URLSearchParams(location.search); } catch(e){ return; }
-  const nw = q.get("new"), ask = q.get("ask"), shared = q.get("shared"), held = q.get("share_text"), open_ = q.get("note"), bill_ = q.get("bill");
-  if (!nw && !ask && !shared && !held && !open_ && !bill_) return;
+  const nw = q.get("new"), ask = q.get("ask"), shared = q.get("shared"), held = q.get("share_text"), open_ = q.get("note"), bill_ = q.get("bill"), share_ = q.get("share");
+  if (!nw && !ask && !shared && !held && !open_ && !bill_ && !share_) return;
   try { history.replaceState(null, "", location.pathname); } catch(e){}
   if (held){          // shared while the server was unreachable: save through the offline queue
     createNote(held.slice(0, 100000)).then(()=>toast("Shared text saved","ok"));
+  } else if (share_){         // a link or text shared in: choose the note it goes to
+    openShareIn(share_);
   } else if (bill_){          // a bill's notification: its message, links and Mark as paid
     openBill(bill_);
   } else if (open_){          // a link from Medha's brief or a notification: open that note, quietly
