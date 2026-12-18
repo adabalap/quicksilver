@@ -58,24 +58,28 @@ function renderNotes(){
 function _cardHtml(n, ci, _firstPaint){
   const open = (n.action_items||[]).filter(a=>!a.done).length;
   const tag = (n.tags||[])[0];
-  const isCl = n.note_type==="checklist";
+  // A checklist note, or a text note written as one: rows to tick, not the
+  // raw "- [ ]" markers run together on one line.
+  const its = n.note_type==="checklist"
+    ? (n.body||"").split("\n").map(l=>l.match(CHECK_LINE)).filter(m=>m && m[2] && m[2].trim())
+    : checklistLines(n.body);
+  const isCl = !!(its && (n.note_type==="checklist" || its.length));
   let bodyHtml, clProg="";
   if (isCl){
-    const its = (n.body||"").split("\n").map(l=>l.match(/^\s*-?\s*\[([ xX])\]\s?(.*)$/))
-      .filter(m=>m && m[2] && m[2].trim());
     const done = its.filter(m=>/[xX]/.test(m[1])).length;
-    bodyHtml = its.slice(0,4).map(m=>`<div class="c-cl${/[xX]/.test(m[1])?" done":""}">${/[xX]/.test(m[1])?"☑":"☐"} ${esc(m[2])}</div>`).join("");
-    if (its.length>4) bodyHtml += `<div class="c-cl-more">+${its.length-4} more</div>`;
-    if (its.length) clProg = `<span class="c-tasks">☑ ${done}/${its.length}</span>`;
+    bodyHtml = its.slice(0,3).map(m=>{ const d = /[xX]/.test(m[1]);
+      return `<div class="c-cl${d?" done":""}">${svgIcon(d?"boxcheck":"box",14)}<span>${esc(m[2])}</span></div>`; }).join("");
+    if (its.length>3) bodyHtml += `<div class="c-cl-more">+${its.length-3} more</div>`;
+    if (its.length) clProg = `<span class="c-tasks">${svgIcon("boxcheck",11)} ${done}/${its.length}</span>`;
   } else {
-    const pv = dedupeLead(noteTitle(n), plainPreview(n.body));
-    bodyHtml = (pv || !plainPreview(n.body)) ? `<div class="c-body">${esc(pv || mediaPreview(n))}</div>` : "";
+    const title = noteTitle(n), pv = cardPreview(title, n.body);
+    bodyHtml = (pv || !plainPreview(n.body)) ? `<div class="c-body">${pv ? previewHtml(pv) : esc(mediaPreview(n))}</div>` : "";
   }
   const _delay = _firstPaint ? Math.min(ci, 10) * 0.03 : 0;
   return `<article class="card${n.hidden?" card-hidden":""}" data-id="${esc(n.id)}" style="${cardBg(n)}${_firstPaint?`;animation-delay:${_delay}s`:""}">
       <span class="dot ${effStatus(n)}"></span>
       ${n.pinned?`<span class="pin-badge" aria-label="Pinned">${svgIcon("pin",12)}</span>`:""}
-      <div class="c-title">${isCl?"☑️ ":""}${esc(noteTitle(n))}</div>
+      <div class="c-title">${esc(noteTitle(n))}</div>
       ${cardMediaHtml(n)}${bodyHtml}
       <div class="c-foot">
         <span>${n._pending?"⚡ ":""}${relTime(n.updated_at)}</span>

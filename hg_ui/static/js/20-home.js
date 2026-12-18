@@ -47,8 +47,10 @@ function renderHomeStrips(){
         : nNotes ? `Working on ${plural(nNotes,"note")}…` : "Working…"; cls = "working"; }
   else if (a.state==="cooling"){
     msg = `Phone is warm — pacing itself${nNotes?`, ${plural(nNotes,"note")} waiting`:""}`; cls = "cooling"; }
-  else if (a.state==="offline"){
-    msg = `Agent offline${nNotes?` · ${plural(nNotes,"note")} waiting`:""} — saved, and processed when it's back`; cls = "offline"; }
+  else if (a.state==="offline" && nNotes){
+    // The header chip already says "Agent off"; a red box saying it again
+    // was the same news twice. One quiet line, only when something waits.
+    msg = `${plural(nNotes,"note")} saved, processed when the agent is back`; cls = "quiet"; }
   if (!msg && a.alive && a.media > 0){
     msg = `Reading ${a.media} photo${a.media===1?"":"s"} / recording${a.media===1?"":"s"}…`; cls = "working"; }
   if (!msg && a.alive && a.index && a.index.done < a.index.total){

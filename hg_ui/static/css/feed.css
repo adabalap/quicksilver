@@ -88,8 +88,10 @@
 .hl-group-t{display:flex;align-items:center;gap:6px;font-family:var(--fd);font-weight:600;font-size:14px;color:var(--ink);margin-bottom:8px;cursor:pointer}
 .hl-item{padding:9px 12px;border:1px solid var(--line);border-radius:11px;margin-bottom:7px;font-family:var(--fb);font-size:14px;line-height:1.5;cursor:pointer}
 .hl-item:active{background:var(--bg)}
-.c-cl{font-family:var(--fb);font-size:13px;line-height:1.5;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.c-cl.done{color:var(--mut);text-decoration:line-through}
+.c-cl{display:flex;align-items:center;gap:6px;font-family:var(--fb);font-size:13px;line-height:1.5;color:var(--ink2)}
+.c-cl .ic{flex:none;color:var(--mut)}
+.c-cl span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.c-cl.done span{color:var(--mut);text-decoration:line-through}
 .c-cl-more{font-family:var(--fm);font-size:11px;color:var(--mut);margin-top:2px}
 .cl-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:6px 4px;margin-bottom:4px}
 .cl-note-line{padding:8px 14px;font-family:var(--fb);font-size:14px;color:var(--ink2);font-weight:600}
@@ -225,7 +227,7 @@ mark.hl-b{background:rgba(56,189,248,.42);box-shadow:inset 0 -2px 0 rgba(2,132,1
 @keyframes blink{50%{opacity:.35}}
 .c-title{font-size:14px;font-weight:700;line-height:1.35;padding-right:16px;margin-bottom:5px;
   overflow-wrap:anywhere;word-break:break-word}
-.c-body{font-family:var(--fb);font-size:13.5px;line-height:1.55;color:var(--ink2);
+.c-body{font-family:var(--fb);font-size:13.5px;line-height:1.55;color:var(--ink2);white-space:pre-line;
   display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden;
   overflow-wrap:anywhere;word-break:break-word}
 .c-foot{display:flex;align-items:center;gap:8px;margin-top:10px;
@@ -314,3 +316,13 @@ mark.hl-b{background:rgba(56,189,248,.42);box-shadow:inset 0 -2px 0 rgba(2,132,1
   border-radius:10px;color:var(--ink);font-family:var(--fd);font-weight:600;font-size:13px;cursor:pointer}
 .sv-done-n{font-family:var(--fb);font-size:12px;color:var(--mut);margin-top:6px}
 @media (max-width:360px){ .sv-kinds{grid-template-columns:repeat(2,1fr)} }
+
+/* Links in a card preview: the site and the words beside it, not a raw URL
+   broken across three lines. */
+.c-link{display:inline-flex;align-items:center;gap:5px;max-width:100%;font-family:var(--fd);font-size:12px;
+  line-height:1.3;padding:3px 8px;margin:2px 0;border-radius:8px;background:var(--line);color:var(--ink2);
+  overflow:hidden;white-space:nowrap;text-overflow:ellipsis;vertical-align:middle}
+.c-link b{font-weight:600;color:var(--ink);flex:none}
+.c-link i{font-style:normal;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.c-link .ic{flex:none;color:var(--mut)}
+.c-link-more{font-family:var(--fm);font-size:11px;color:var(--mut)}

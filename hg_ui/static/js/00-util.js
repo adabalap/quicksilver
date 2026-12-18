@@ -589,6 +589,53 @@ function autoGrow(el){
 }
 function nano(n=8){ const A="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
   return [...crypto.getRandomValues(new Uint8Array(n))].map(b=>A[b%A.length]).join(""); }
+// A title made from the note's first line, cut at a word boundary. It was cut
+// at exactly 60 characters, so cards read "India hub hirin" with the stray
+// "g" left over in the preview below.
+function cutWords(t, max){
+  t = String(t || "");
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max + 1), sp = cut.lastIndexOf(" ");
+  return (sp >= max * 0.5 ? cut.slice(0, sp) : t.slice(0, max)).replace(/[\s,;:.\-–—]+$/, "") + "…";
+}
+const CHECK_LINE = /^\s*-?\s*\[([ xX])\]\s?(.*)$/;
+// A text note written as a checklist (two or more "- [ ]" lines, at least half
+// of its lines): its card shows rows to tick, not the raw markers on one line.
+function checklistLines(body){
+  const lines = String(body || "").split("\n").filter(l => l.trim());
+  const its = lines.map(l => l.match(CHECK_LINE)).filter(m => m && m[2] && m[2].trim());
+  return (its.length >= 2 && its.length * 2 >= lines.length) ? its : null;
+}
+// The card preview: the note's text after its title. When the title came from
+// the first line, that whole line is skipped, cut or not, so nothing of it
+// leaks under the title.
+function cardPreview(title, body){
+  const pv = plainPreview(body);
+  const t = String(title || "").replace(/…$/, "").trim().toLowerCase();
+  const nl = pv.indexOf("\n"), first = (nl < 0 ? pv : pv.slice(0, nl)).trim().toLowerCase();
+  if (t.length >= 4 && first.startsWith(t)) return nl < 0 ? "" : pv.slice(nl + 1).trim();
+  return dedupeLead(title, pv);
+}
+const URL_RE = /https?:\/\/[^\s<>"]+/g;
+function _host(u){ try { return new URL(u).hostname.replace(/^www\./, ""); } catch(e){ return ""; } }
+// A preview with its links shown as compact chips (site name and the words
+// around it) instead of raw URLs broken across lines. Escaped throughout.
+function previewHtml(text, maxLinks){
+  maxLinks = maxLinks || 3;
+  let shown = 0, more = 0;
+  const out = String(text || "").split("\n").map(line => {
+    const urls = line.match(URL_RE);
+    if (!urls) return esc(line);
+    const words = line.replace(URL_RE, " ").replace(/\s+/g, " ").trim();
+    return urls.map(u => {
+      if (shown >= maxLinks){ more++; return ""; }
+      shown++;
+      const h = _host(u);
+      return `<span class="c-link">${svgIcon("weblink", 12)}<b>${esc(h || u)}</b>${words ? `<i>${esc(words)}</i>` : ""}</span>`;
+    }).join("");
+  }).filter(Boolean).join("\n");
+  return out + (more ? `\n<span class="c-link-more">+${more} more link${more > 1 ? "s" : ""}</span>` : "");
+}
 const noteTitle = n => {
   if (n.user_title) return n.user_title;
   if (n.enrichment?.title) return n.enrichment.title;
@@ -598,7 +645,7 @@ const noteTitle = n => {
   for (const l of lines){
     const m = l.match(/^\s*-?\s*\[[ xX]\]\s?(.*)$/);
     const t = (m ? m[1] : l).replace(HL_RE, hlText).replace(/[\u2060-\u2064]/g,"").trim();
-    if (t) return t.slice(0,60);
+    if (t) return cutWords(t, 60);
   }
   const A = n.attachments || [];
   if (A.length){

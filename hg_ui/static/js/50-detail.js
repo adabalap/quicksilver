@@ -167,7 +167,7 @@ function renderDetail(n){
     if (e) parts.push("AI");
     if (relUnique.length || (n.backlinks||[]).length) parts.push("links");
     if (st==="approved") parts.push("history");
-    const label = parts.length ? parts.join(" · ") : "details";
+    const label = parts.join(" · ");   // empty: the row already says "Details" (it printed it twice)
     // Preserve the expander's open/closed state across re-renders. renderDetail
     // runs after every change (dismissing a task, toggling a switch), and
     // hardcoding display:none meant the panel slammed shut each time — the user
@@ -290,13 +290,13 @@ function renderDetail(n){
 
   const editLabel = (S._editMode==="suggestion") ? "Edit & save" : "Edit";
   h += `<div class="actbar-ic">
-      <button class="act-ic" id="editBtn" data-edmode="${S._editMode||"body"}" aria-label="${editLabel}"><span class="act-ic-i">✏️</span><span class="act-ic-l">${editLabel}</span></button>
-      <button class="act-ic" id="cpBtn" aria-label="Copy"><span class="act-ic-i">📋</span><span class="act-ic-l">Copy</span></button>
-      <button class="act-ic" id="shBtn" aria-label="Share"><span class="act-ic-i">↗</span><span class="act-ic-l">Share</span></button>
-      <button class="act-ic" id="attBtn" aria-label="Attach"><span class="act-ic-i">📎</span><span class="act-ic-l">Attach</span></button>
+      <button class="act-ic" id="editBtn" data-edmode="${S._editMode||"body"}" aria-label="${editLabel}"><span class="act-ic-i">${svgIcon("pen",20)}</span><span class="act-ic-l">${editLabel}</span></button>
+      <button class="act-ic" id="cpBtn" aria-label="Copy"><span class="act-ic-i">${svgIcon("copy",20)}</span><span class="act-ic-l">Copy</span></button>
+      <button class="act-ic" id="shBtn" aria-label="Share"><span class="act-ic-i">${svgIcon("shareout",20)}</span><span class="act-ic-l">Share</span></button>
+      <button class="act-ic" id="attBtn" aria-label="Attach"><span class="act-ic-i">${svgIcon("clip",20)}</span><span class="act-ic-l">Attach</span></button>
     </div>
-    <div class="att-add" id="attAddRow"><button data-attadd="photo"><span>📷</span>Photo</button><button data-attadd="voice"><span>🎙</span>Voice</button><button data-attadd="sketch"><span>✏️</span>Sketch</button></div>
-    <div class="hl-cap">✨ Tip: select any text in the note to highlight it</div>`;
+    <div class="att-add" id="attAddRow"><button data-attadd="photo">${svgIcon("camera",16)}Photo</button><button data-attadd="voice">${svgIcon("mic",16)}Voice</button><button data-attadd="sketch">${svgIcon("pen",16)}Sketch</button></div>
+    <div class="hl-cap">Select any text in the note to highlight it</div>`;
 
   const _when = t => new Date(t).toLocaleString([], {day:"numeric", month:"short", year:"numeric", hour:"numeric", minute:"2-digit"});
   h += `<div class="meta">Created ${esc(_when(n.created_at))}${n.updated_at && n.updated_at !== n.created_at
@@ -326,7 +326,7 @@ async function loadCalEvents(nid){
 async function copyNote(){
   if (!S.cur) return;
   try { await navigator.clipboard.writeText(S.cur.body||"");
-    toast("Copied 📋","ok"); }
+    toast("Copied","ok"); }
   catch(e){ toast("Copy failed","err"); }
 }
 async function shareNote(){

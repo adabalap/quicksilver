@@ -194,7 +194,7 @@
   background:none;border:none;color:var(--ink2);cursor:pointer;
   transition:background .15s}
 .act-ic:active{background:var(--hg-lite,#eef0f5)}
-.act-ic-i{font-size:20px;line-height:1}
+.act-ic-i{font-size:20px;line-height:1;display:inline-flex;color:var(--ink2)}
 .act-ic-l{font-family:var(--fm);font-size:11px;font-weight:700;line-height:1;letter-spacing:.01em}
 /* Grouped action overflow — a compact popover anchored under the header kebab,
    so the note stays visible behind it (you never feel you left the note). */
