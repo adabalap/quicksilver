@@ -824,17 +824,17 @@ class QuicksilverClient:
 
     @_atomic
     def write_relationships(self, pairs: list[tuple[str, str, float]]):
-        """Rebuild the relationships table from the current pair set.
+        """Make the relationships table equal the current pair set.
 
-        Relationships are a pure function of the corpus, so the correct model
-        is replace-all, not append: clear every existing pair, then write the
-        freshly-computed ones. This prevents stale links from lingering after
-        notes are edited, deleted, or re-clustered (the accretion that showed
-        up as a note relating to many near-identical duplicates)."""
+        Relationships are a pure function of the corpus, so the result is
+        replace-all: pairs no longer computed are removed (no stale links
+        after edits, deletes or re-clustering). It is written as a diff, not
+        as delete-everything-and-rewrite: after one enrichment nearly every
+        pair is unchanged, and the old way rewrote all of them (about 3,500
+        rows at 800 notes) plus two existence queries per pair, every time.
+        Now only changed rows are written, and existence is one query."""
         db = self._db()
-        db.execute("DELETE FROM relationships")
-        # Deduplicate at the source: one canonical (min,max) key per pair, and
-        # keep the highest score if the same pair arrives more than once.
+        # One canonical (min,max) key per pair; the highest score wins.
         best = {}
         for a, b, score in pairs:
             if not a or not b or a == b:
@@ -842,31 +842,30 @@ class QuicksilverClient:
             k = (a, b) if a < b else (b, a)
             if k not in best or score > best[k]:
                 best[k] = score
-        pairs = [(a, b, s) for (a, b), s in best.items()]
-        for a, b, score in pairs:
-            if a == b:
-                continue
-            # Skip pairs where either note doesn't exist (FK constraint)
-            if not db.execute("SELECT 1 FROM notes WHERE id=?", (a,)).fetchone():
-                continue
-            if not db.execute("SELECT 1 FROM notes WHERE id=?", (b,)).fetchone():
-                continue
-            db.execute("""
+        ids = {r[0] for r in db.execute("SELECT id FROM notes")}   # FK: both notes must exist
+        want = {}
+        for (a, b), sc in best.items():
+            if a in ids and b in ids:
+                want[(a, b)] = sc; want[(b, a)] = sc            # stored both ways
+        have = {(r[0], r[1]): r[2] for r in db.execute(
+            "SELECT note_id_a, note_id_b, score FROM relationships")}
+        gone = [k for k in have if k not in want]
+        changed = [(a, b, sc) for (a, b), sc in want.items()
+                   if (a, b) not in have or abs((have[(a, b)] or 0.0) - sc) > 1e-6]
+        if gone:
+            db.executemany("DELETE FROM relationships WHERE note_id_a=? AND note_id_b=?", gone)
+        if changed:
+            db.executemany("""
                 INSERT INTO relationships (note_id_a, note_id_b, score)
                 VALUES (?,?,?)
                 ON CONFLICT(note_id_a, note_id_b) DO UPDATE SET
                     score=excluded.score,
                     computed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-            """, (a, b, score))
-            db.execute("""
-                INSERT INTO relationships (note_id_a, note_id_b, score)
-                VALUES (?,?,?)
-                ON CONFLICT(note_id_a, note_id_b) DO UPDATE SET
-                    score=excluded.score,
-                    computed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-            """, (b, a, score))
+            """, changed)
         db.commit()
-        log.info(f"write_relationships: {len(pairs)} pair(s) written")
+        log.info(f"write_relationships: {len(want) // 2} pair(s), "
+                 f"{len(changed)} row(s) written, {len(gone)} removed")
+        return len(changed), len(gone)
 
     @_atomic
     def heartbeat(self, telemetry: dict | None = None):

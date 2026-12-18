@@ -191,6 +191,67 @@ class Corpus:
         scored.sort(key=lambda x: x[2], reverse=True)
         return scored[:top_n]
 
+    def related_all(self, top_n: int = 3, threshold: float = 0.12,
+                    confirm_band: float = 0.0, tag_assist: float = 0.0,
+                    block: int = 256) -> dict[str, list[tuple[str, str, float]]]:
+        """related() for EVERY note at once: {name: [(other, title, score), ...]}.
+
+        The relationships pass after each enrichment used to call related() once
+        per note: N numpy passes plus a Python loop over N others each time,
+        about 3 s of CPU at 800 notes and 12 s at 1600, after every single note.
+        Here the similarities come from one matrix product, taken `block` rows
+        at a time so memory stays small (256 x 2000 floats), and only the few
+        candidates above the floor are looked at in Python.
+
+        Same answer as calling related() per note: the same cosine (float64,
+        non-finite values scrubbed, norms floored, clipped), the same tag rules,
+        the same order (score, ties in corpus order). Lexical mode, no numpy or
+        a note without a vector: falls back to related() per note.
+        """
+        if self._dirty:
+            self._recompute_idf()
+        names = list(self._docs.keys())
+        if len(names) < 2:
+            return {n: [] for n in names}
+        if self._use_embed:
+            from .embeddings import HAVE_NUMPY
+            mat, mat_names = self._embed_matrix() if HAVE_NUMPY else (None, [])
+            if mat is not None and mat_names == names:
+                import numpy as _np
+                m = _np.nan_to_num(_np.asarray(mat, dtype=_np.float64), nan=0.0, posinf=0.0, neginf=0.0)
+                norms = _np.linalg.norm(m, axis=1, keepdims=True)
+                unit = m / _np.where(norms < 1e-12, 1.0, norms)
+                floor = threshold - tag_assist if tag_assist > 0 else threshold
+                tag_rules = confirm_band > 0 or tag_assist > 0
+                out: dict[str, list[tuple[str, str, float]]] = {}
+                for start in range(0, len(names), block):
+                    sims = _np.clip(_np.nan_to_num(unit[start:start + block] @ unit.T, nan=0.0), -1.0, 1.0)
+                    for r, row in enumerate(sims):
+                        i = start + r
+                        row[i] = -2.0                                 # never yourself
+                        cand = _np.nonzero(row >= floor)[0]           # corpus order
+                        if not tag_rules:
+                            # Highest score first, ties in corpus order: what a
+                            # stable sort over related()'s list gives.
+                            order = cand[_np.lexsort((cand, -row[cand]))][:top_n]
+                            out[names[i]] = [(names[j], self._docs[names[j]]["title"], float(row[j]))
+                                             for j in order]
+                            continue
+                        target, scored = self._docs[names[i]], []
+                        for j in cand:
+                            other = self._docs[names[j]]; sc = float(row[j])
+                            shares = self._tags_agree(target, other)
+                            if sc < (threshold - tag_assist if (tag_assist > 0 and shares) else threshold):
+                                continue
+                            if confirm_band > 0 and sc < threshold + confirm_band and not shares:
+                                continue
+                            scored.append((names[j], other["title"], sc))
+                        scored.sort(key=lambda x: x[2], reverse=True)
+                        out[names[i]] = scored[:top_n]
+                return out
+        return {n: self.related(n, top_n=top_n, threshold=threshold, confirm_band=confirm_band,
+                                tag_assist=tag_assist) for n in names}
+
     def _sim_all(self, name: str):
         """Similarity of `name` against every OTHER doc.
 

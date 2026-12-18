@@ -204,7 +204,6 @@ class DashboardsMixin:
                 if len(corpus) < 2:
                     log.info(f"    🔗 only {len(corpus)} note(s) — skipping relationships")
                     return
-                clusters = corpus.clusters(threshold=self._clu_threshold())
                 pairs, seen = [], set()
                 def _add(a, b, s):
                     k = (a, b) if a < b else (b, a)
@@ -219,17 +218,20 @@ class DashboardsMixin:
                 # user nothing). Top-K keeps the graph sparse and meaningful, and
                 # it's what the Connections tab actually needs: a note's closest
                 # relatives, not a clique.
+                #
+                # related_all: every note's neighbours from one matrix product,
+                # not related() once per note (quadratic Python, seconds per
+                # enrichment). Clusters are no longer computed here: they only
+                # fed this log line.
                 topk = self.cfg.get("related_top_n", 4)
-                for nm in corpus.names():
-                    for rn, _t, sc in corpus.related(
-                            nm, top_n=topk, threshold=self._rel_threshold()):
+                for nm, rel in corpus.related_all(top_n=topk, threshold=self._rel_threshold()).items():
+                    for rn, _t, sc in rel:
                         _add(nm, rn, sc)
-                if pairs:
+                if pairs:   # an empty pass (embedder briefly down) must not wipe every link
                     self.memos.write_relationships(pairs)
-                    log.info(f"    🔗 {len(pairs)} relationship pair(s) written "
-                             f"({len(clusters)} cluster(s))")
+                    log.info(f"    🔗 {len(pairs)} relationship pair(s)")
                 else:
-                    log.info("    🔗 no clusters above threshold")
+                    log.info("    🔗 no pairs above threshold")
             except Exception as e:
                 log.warning(f"    🔗 relationships failed: {e}")
             return
@@ -351,9 +353,8 @@ class DashboardsMixin:
             try:
                 pairs, seen = [], set()
                 topk = self.cfg.get("related_top_n", 4)
-                for nm in corpus.names():
-                    for rn, _t, sc in corpus.related(
-                            nm, top_n=topk, threshold=self._rel_threshold()):
+                for nm, rel in corpus.related_all(top_n=topk, threshold=self._rel_threshold()).items():
+                    for rn, _t, sc in rel:
                         k = (nm, rn) if nm < rn else (rn, nm)
                         if k not in seen:
                             seen.add(k); pairs.append((nm, rn, sc))
