@@ -187,6 +187,8 @@ the database and take effect at once.
 | `related_threshold` | `0.12` | Keyword-mode link strength (0 to 1). Used only when embeddings are off or not loaded. | `0.12` |
 | `cluster_threshold` | `0.12` | Keyword-mode grouping. Lower makes more groups; 0.18 or more is stricter. | `0.12` |
 | `embeddings_enabled` | `true` | `false` loads no embedding model at all: saves memory and heat, and search becomes keyword-only. | `true` |
+| `embed_provider` | `"auto"` | Where note embeddings come from. `auto` uses Medha's embedding model when it has one (multilingual, one model on the phone instead of two) and otherwise `embed_model` in the agent. Once the index is built with Medha, a Medha that is briefly down is waited for rather than swapped out. `medha` or `local` force one. | `auto` |
+| `embed_medha_timeout_s` | `20` | Seconds to wait for Medha to embed one text. | `20` |
 | `embed_model` | `"all-MiniLM-L6-v2"` | Sentence-embedding model, a name or local path. The default is small and separated topics best on real notes. Blank forces keyword mode. | `"all-MiniLM-L6-v2"` |
 | `embed_model_fallback` | `""` | Used if `embed_model` cannot load. Vectors from different models are never mixed, so this only means a re-index later. | `""` |
 | `embed_backend` | `"auto"` | `auto` tries ONNX first (no PyTorch needed), then sentence-transformers. Force `onnx` or `sentence-transformers`. | `"auto"` |

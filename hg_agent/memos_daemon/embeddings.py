@@ -58,6 +58,12 @@ from .logging_setup import log
 # The first matching substring wins. Unknown models get the conservative
 # "relative" gate, because an absolute floor for an unknown model is a guess.
 PROFILES = [
+    # Medha applies EmbeddingGemma's own query/document prompts itself (its
+    # input_type field), so no prefixes here; relative gates, as for any model
+    # whose score band was not measured on these notes.
+    ("medha:", {"query_prefix": "", "passage_prefix": "",
+                "floor_search": None, "floor_ask": None,
+                "margin": 0.08, "z_min": 1.5}),
     ("all-minilm-l6", {"query_prefix": "", "passage_prefix": "",
                         "floor_search": 0.30, "floor_ask": 0.20,
                         "margin": None, "z_min": None}),
@@ -257,6 +263,122 @@ class Embedder:
         except Exception as e:
             log.debug(f"embeddings: encode failed: {e}")
             return None
+
+
+# ── Medha as the one embedding model on the phone ────────────────────────────
+# Medha already holds EmbeddingGemma for its own retrieval and serves it at
+# /v1/embeddings. Using it here means one embedding model on the phone instead
+# of two (MiniLM in this process as well), and a multilingual one: MiniLM is
+# English-only, so Telugu and mixed notes ranked poorly in search and related
+# notes. Same interface as Embedder (available, encode, tag, dim, profile), so
+# the indexer, corpus and search sidecar use it unchanged.
+class MedhaEmbedder:
+    REPROBE_S = 600          # Medha down or without an embedding model: look again after this long
+
+    def __init__(self, url: str, token: str = "", timeout: float = 20.0, overrides: dict | None = None):
+        self.url = (url or "http://127.0.0.1:8080").rstrip("/")
+        self.token = (token or "").strip()
+        self.timeout = timeout
+        self._overrides = overrides or {}
+        self.ok = False
+        self.tag = ""            # "medha:<model id>" once Medha has answered
+        self._dim = 0
+        self._next_probe = 0.0
+        self.why = ""            # why it is not available, in words, for the log and the app
+        self.profile = profile_for("medha:", self._overrides)
+
+    @property
+    def dim(self) -> int:
+        self._ensure()
+        return self._dim
+
+    def _post(self, texts, kind):
+        import json as _j, urllib.request as _u
+        body = _j.dumps({"input": texts, "input_type": "query" if kind == "query" else "document"}).encode()
+        h = {"Content-Type": "application/json", "X-Medha-Priority": "interactive" if kind == "query" else "batch"}
+        if self.token:
+            h["Authorization"] = f"Bearer {self.token}"
+        req = _u.Request(self.url + "/v1/embeddings", data=body, headers=h, method="POST")
+        with _u.urlopen(req, timeout=self.timeout) as r:
+            return _j.loads(r.read())
+
+    def _ensure(self):
+        import time as _t
+        if self.ok or _t.monotonic() < self._next_probe:
+            return
+        self._next_probe = _t.monotonic() + self.REPROBE_S
+        try:
+            d = self._post(["probe"], "document")
+            vec = d["data"][0]["embedding"]
+            self.tag = "medha:" + str(d.get("model") or "embedding")
+            self._dim = len(vec)
+            self.ok = True
+            self.why = ""
+            log.info(f"  embeddings: using Medha ({self.tag}, {self._dim} dims)")
+        except Exception as e:
+            code = getattr(e, "code", None)
+            self.why = ("Medha has no embedding model loaded" if code == 501 else
+                        "Medha rejected the token (set medha_token)" if code in (401, 403) else
+                        f"Medha is not reachable ({e})")
+            log.info(f"  embeddings: {self.why}; search is keyword-only until it is back")
+
+    def available(self) -> bool:
+        self._ensure()
+        return self.ok
+
+    def encode(self, text: str, kind: str = "passage") -> list[float] | None:
+        self._ensure()
+        if not self.ok:
+            return None
+        try:
+            v = [float(x) for x in self._post([text], kind)["data"][0]["embedding"]]
+        except Exception as e:
+            log.debug(f"embeddings: Medha encode failed: {e}")
+            return None
+        n = math.sqrt(sum(x * x for x in v)) or 1.0
+        return [x / n for x in v]
+
+
+def _index_model(db_path: str) -> str:
+    """The model the stored vectors were made with, as the index records it."""
+    import json as _j, sqlite3 as _sq
+    try:
+        con = _sq.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5)
+        try:
+            row = con.execute("SELECT value FROM settings WHERE key='embed_active'").fetchone()
+        finally:
+            con.close()
+        return (_j.loads(row[0]) or {}).get("model", "") if row else ""
+    except Exception:
+        return ""
+
+
+def make_embedder(cfg: dict, overrides: dict | None = None):
+    """The embedder this run uses. embed_provider:
+      "local"  MiniLM (or embed_model) in this process, as before.
+      "medha"  Medha's /v1/embeddings only.
+      "auto"   Medha when it answers with an embedding model, else local. Sticky:
+               once the index was built with Medha, a Medha that is briefly down
+               at start-up is waited for (keyword search meanwhile) rather than
+               swapped for MiniLM, which would re-embed every note twice over.
+    embeddings_enabled=false: no model at all (keyword-only), as before."""
+    on = str(cfg.get("embeddings_enabled", True)).lower() not in ("false", "0", "no", "off")
+    provider = str(cfg.get("embed_provider", "auto")).strip().lower()
+
+    def local():
+        return Embedder(cfg.get("embed_model", "") if on else "", cfg.get("embed_cache_dir", ""),
+                        fallback_model=cfg.get("embed_model_fallback", ""), backend=cfg.get("embed_backend", "auto"),
+                        onnx_dir=cfg.get("embed_onnx_dir", ""), overrides=overrides)
+    if not on or provider == "local":
+        return local()
+    m = MedhaEmbedder(cfg.get("medha_url", ""), cfg.get("medha_token", ""),
+                      timeout=float(cfg.get("embed_medha_timeout_s", 20)), overrides=overrides)
+    if provider == "medha" or m.available():
+        return m
+    if _index_model(cfg.get("db_path", "")).startswith("medha:"):
+        log.info("  embeddings: the index was built with Medha; waiting for it rather than switching models")
+        return m
+    return local()
 
 
 # ── Embedding storage codec ──────────────────────────────────────────────────

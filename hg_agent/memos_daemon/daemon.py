@@ -16,7 +16,7 @@ from .decision import decide
 from .anchor import parse_anchor, user_text_of, text_hash, content_hash, _now_iso
 from .formatting import build_suggested, build_approved
 from .calendar_client import CalendarClient
-from .embeddings import Embedder
+from .embeddings import make_embedder
 from .todo_store import TodoStore
 from .qs_client import QuicksilverClient
 from .jobs import JobStore
@@ -92,17 +92,9 @@ class MemosDaemon(JobQueueMixin, PeriodicMixin, RecoveryMixin, CalendarSyncMixin
         # is configured/loadable, Corpus falls back to lexical similarity).
         # embeddings_enabled=false turns semantic search off completely: nothing is loaded, no sidecar, no indexing.
         # Search, Ask and relationships then use keywords only. Switch it back on to rebuild the index.
-        self.embedder = Embedder(cfg.get("embed_model", "") if _cfg_bool(cfg.get("embeddings_enabled"), True) else "",
-                                 cfg.get("embed_cache_dir", ""),
-                                 fallback_model=cfg.get("embed_model_fallback", ""),
-                                 backend=cfg.get("embed_backend", "auto"),
-                                 onnx_dir=cfg.get("embed_onnx_dir", ""),
-                                 overrides={
-                                     "floor_search": cfg.get("embed_floor_search"),
-                                     "floor_ask":    cfg.get("embed_floor_ask"),
-                                     "margin":       cfg.get("embed_margin"),
-                                     "z_min":        cfg.get("embed_z_min"),
-                                 }) \
+        # embed_provider "auto": Medha's EmbeddingGemma when it has one, else local (embeddings.make_embedder).
+        self.embedder = make_embedder(cfg, overrides={k: cfg.get("embed_" + k) for k in
+                                                      ("floor_search", "floor_ask", "margin", "z_min")}) \
             if cfg.get("correlation_enabled", True) else None
         QuicksilverClient.CHUNK_PARAMS = (
             int(cfg.get("embed_chunk_chars", 500)),

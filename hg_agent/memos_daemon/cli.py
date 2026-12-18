@@ -268,7 +268,7 @@ def cmd_relations(args, cfg):
     thresholds. Use this to tune embed_related_threshold / embed_cluster_threshold
     from evidence rather than guesswork."""
     from .correlation import Corpus
-    from .embeddings import Embedder
+    from .embeddings import make_embedder
     from .qs_client import QuicksilverClient
 
     backend = cfg.get("backend", "quicksilver")
@@ -280,10 +280,7 @@ def cmd_relations(args, cfg):
     embedder = None
     if cfg.get("correlation_enabled", True):
         try:
-            embedder = Embedder(cfg.get("embed_model", ""),
-                                cfg.get("embed_cache_dir", ""),
-                                backend=cfg.get("embed_backend", "auto"),
-                                onnx_dir=cfg.get("embed_onnx_dir", ""))
+            embedder = make_embedder(cfg)
             if not embedder.available():
                 embedder = None
         except Exception as e:
@@ -386,7 +383,7 @@ def cmd_backfill_embeddings(args, cfg):
     stops recomputing them and the PWA's semantic search can rank them.
     Idempotent: only touches rows where embedding IS NULL. Safe to re-run.
     """
-    from .embeddings import Embedder
+    from .embeddings import make_embedder
     from .qs_client import QuicksilverClient
     import sqlite3 as _s3
 
@@ -415,8 +412,7 @@ def cmd_backfill_embeddings(args, cfg):
         con.commit()
         print(f"  ✓ converted {conv} to compact blob format")
 
-    emb = Embedder(cfg.get("embed_model", ""), cfg.get("embed_cache_dir", ""),
-                   backend=cfg.get("embed_backend", "auto"), onnx_dir=cfg.get("embed_onnx_dir", ""))
+    emb = make_embedder(cfg)
     if not emb.available():
         print("embedder unavailable — skipping NULL backfill "
               "(JSON→blob conversion above still done). Check embed_model.")
