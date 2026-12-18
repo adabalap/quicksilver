@@ -85,6 +85,32 @@ s._qcache[(os.environ["HG_EMBED_URL"], "old query")] = (time.monotonic() - s._QC
 EMBEDS.clear(); cl.get("/api/search?q=old+query")
 check("an expired entry is fetched again", EMBEDS == ["old query"], str(EMBEDS))
 
+print("\n▸ Less to send over the phone's link")
+import gzip as _gz
+for i in range(60):
+    cl.post("/api/notes", json={"body": f"gzip note {i}: call the bank about the home loan papers, then the school about fees"})
+plain = cl.get("/api/notes?limit=200")
+packed = cl.get("/api/notes?limit=200", headers={"Accept-Encoding": "gzip, deflate, br"})
+check(f"the notes list goes out compressed: {len(plain.data)} -> {len(packed.data)} bytes",
+      packed.headers.get("Content-Encoding") == "gzip" and len(packed.data) < len(plain.data) / 3,
+      f"{packed.headers.get('Content-Encoding')} {len(packed.data)}")
+check("…and unpacks to exactly the same answer", _gz.decompress(packed.data) == plain.data)
+check("…telling caches it depends on the client", "Accept-Encoding" in packed.headers.get("Vary", ""))
+check("a client that doesn't ask for gzip gets plain JSON", plain.headers.get("Content-Encoding") is None)
+small = cl.get("/api/version", headers={"Accept-Encoding": "gzip"})
+check("tiny answers aren't worth compressing", small.headers.get("Content-Encoding") is None)
+js = cl.get("/static/js/10-store.js", headers={"Accept-Encoding": "gzip"})
+check("files sent as-is (scripts the app caches, attachments) are left alone", js.status_code == 200 and js.headers.get("Content-Encoding") is None)
+cors = cl.get("/api/notes?limit=200", headers={"Accept-Encoding": "gzip", "Origin": "https://example.test"})
+check("cross-origin answers keep both Vary entries", set(x.strip() for x in cors.headers.get("Vary", "").split(",")) >= {"Origin", "Accept-Encoding"},
+      cors.headers.get("Vary"))
+import urllib.request as _ur
+_req = _ur.Request(f"{B}/api/events", headers={"Accept-Encoding": "gzip"})
+with _ur.urlopen(_req, timeout=5) as _r:
+    first = _r.readline()
+    check("the live stream is never compressed (it would sit in a buffer instead of arriving)",
+          _r.headers.get("Content-Encoding") is None and first.startswith(b"event: connected"), str(first[:40]))
+
 print("\n▸ The server at rest")
 import subprocess, urllib.request
 def _ctx(pid):

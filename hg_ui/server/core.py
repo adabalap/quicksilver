@@ -59,10 +59,38 @@ def _cors(resp):
     origin = request.headers.get("Origin")
     if origin:
         resp.headers["Access-Control-Allow-Origin"] = origin
-        resp.headers["Vary"] = "Origin"
+        resp.vary.add("Origin")
         resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PATCH, DELETE, OPTIONS"
         resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
         resp.headers["Access-Control-Max-Age"] = "86400"   # cache the preflight a day
+    return resp
+
+# Compress API answers. Reached through the tunnel, the phone IS the server:
+# every response goes up its cellular link, and the notes list it reloads after
+# each change was ~170 KB of JSON for 200 notes. gzip cuts JSON to a fraction
+# for about a millisecond of CPU. Skipped: small bodies, files sent as-is
+# (static assets, attachments; the service worker caches the former), streams
+# (the live channel), anything already encoded, clients that don't ask. A
+# proxy that gzips too (nginx) leaves an encoded response alone.
+GZIP_MIN_BYTES = 1024
+_GZIP_TYPES = {"application/json", "text/html", "text/plain", "text/css",
+               "application/javascript", "text/javascript", "image/svg+xml"}
+
+@app.after_request
+def _gzip(resp):
+    if (resp.direct_passthrough or resp.is_streamed or request.method == "HEAD"
+            or resp.status_code < 200 or resp.status_code in (204, 206, 304)
+            or "Content-Encoding" in resp.headers
+            or resp.mimetype not in _GZIP_TYPES
+            or "gzip" not in request.headers.get("Accept-Encoding", "").lower()):
+        return resp
+    body = resp.get_data()
+    if len(body) < GZIP_MIN_BYTES:
+        return resp
+    import gzip as _gz
+    resp.set_data(_gz.compress(body, compresslevel=5))
+    resp.headers["Content-Encoding"] = "gzip"
+    resp.vary.add("Accept-Encoding")
     return resp
 
 MAX_BODY_CHARS = 100_000  # ~100k chars; guards against accidental huge pastes
