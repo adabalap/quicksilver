@@ -90,8 +90,13 @@ if __name__ == "__main__":
             log.info(f"Quicksilver PWA (production · waitress) on http://{HOST}:{PORT}")
             # threads: enough for the browser + the agent's SSE stream + API.
             # channel_timeout kept high so long-lived SSE connections aren't cut.
+            # asyncore_loop_timeout: waitress's main loop wakes on every socket
+            # event and when a worker hands back a response, so its 1 s default
+            # tick only matters for housekeeping; at 1 s it woke the phone ~once
+            # a second while idle. 30 s: idle wake-ups 34 -> 5 per 30 s, request
+            # and live-event latency unchanged (battery_test).
             serve(app, host=HOST, port=PORT, threads=8,
-                  channel_timeout=3600, ident="Quicksilver")
+                  channel_timeout=3600, asyncore_loop_timeout=30, ident="Quicksilver")
             sys.exit(0)
         except ImportError:
             log.warning("waitress not installed — falling back to the Flask dev "

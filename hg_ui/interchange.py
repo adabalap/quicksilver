@@ -11,7 +11,7 @@ attachments, which go through mediastore's validation. The same parsing code
 backs the in-app importer and the `hg_ui import-keep` command line.
 """
 from __future__ import annotations
-import io, re, json, time, zipfile, hashlib, posixpath, tempfile
+import re, json, time, zipfile, hashlib, posixpath, tempfile
 from datetime import datetime, timezone
 
 import mediastore as ms

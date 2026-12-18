@@ -7,6 +7,9 @@ from ..logging_setup import log
 from ..decision import decide
 
 
+
+SSE_READ_TIMEOUT_S = 150   # three of hg_ui's 50 s heartbeats
+
 class SourcesMixin:
     """How changes arrive: webhook server, Quicksilver event stream, polling, tick."""
 
@@ -281,7 +284,11 @@ class SourcesMixin:
         backoff = 1.0
         while self.running:
             try:
-                with _rq.get(url, stream=True, timeout=(5, None)) as r:
+                # Read timeout: hg_ui sends a heartbeat every 50 s, so silence
+                # for 150 s means the stream is dead (hg_ui frozen, not killed).
+                # With no timeout the listener hung there for good and only the
+                # slow safety poll noticed new notes.
+                with _rq.get(url, stream=True, timeout=(5, SSE_READ_TIMEOUT_S)) as r:
                     r.raise_for_status()
                     log.info(f"  ⚡ SSE connected: {url}")
                     backoff = 1.0

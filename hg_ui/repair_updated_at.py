@@ -17,7 +17,7 @@ indexing, or their edit revision is later).
     python3 repair_updated_at.py --apply             # backs up the DB, then repairs
     python3 repair_updated_at.py --db PATH [--apply]
 """
-import argparse, os, shutil, sqlite3, sys, time
+import argparse, os, sqlite3, sys, time
 from datetime import datetime
 
 TRIGGER = ("CREATE TRIGGER notes_updated AFTER UPDATE ON notes "

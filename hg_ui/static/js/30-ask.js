@@ -267,12 +267,14 @@ async function loadMore(){
   if (S.listView && S.listView!=="archived" && S.listView!=="hidden") return;
   if (S.loadedCount >= S.total) return;          // nothing more to load
   S.loadingMore = true;
+  const gen = _loadGen;          // a new view or search started meanwhile -> this page belongs to the old list
   const box = $("masonryBox");
   if (box) box.insertAdjacentHTML("afterend",
     `<div id="moreSpin" class="more-spin"><div class="spinner"></div></div>`);
   try {
     const filt = (S.listView ? "&filter="+S.listView : "") + (filOn() ? "&"+filQS() : "");
     const res = await api(`/notes?limit=${PAGE}&offset=${S.loadedCount}${filt}`);
+    if (gen !== _loadGen) return;
     const more = res.notes || [];
     S.total = res.total ?? S.total;
     // Guard against duplicates if the list shifted between pages.

@@ -51,10 +51,13 @@ db.commit()
 
 from flask import request as _rq
 SLOW = {}
+SLOW_PAGE = [0]
 @qs.app.before_request
 def _slow():
     if _rq.path == "/api/search" and _rq.args.get("q") in SLOW:
         time.sleep(SLOW[_rq.args.get("q")])
+    if _rq.path == "/api/notes" and _rq.args.get("offset", "0") != "0" and SLOW_PAGE[0]:
+        time.sleep(SLOW_PAGE[0])
 threading.Thread(target=lambda: qs.app.run(port=PORT, threaded=True, use_reloader=False), daemon=True).start()
 time.sleep(1.2)
 B = f"http://127.0.0.1:{PORT}"
@@ -82,6 +85,35 @@ s._qcache[(os.environ["HG_EMBED_URL"], "old query")] = (time.monotonic() - s._QC
 EMBEDS.clear(); cl.get("/api/search?q=old+query")
 check("an expired entry is fetched again", EMBEDS == ["old query"], str(EMBEDS))
 
+print("\n▸ The server at rest")
+import subprocess, urllib.request
+def _ctx(pid):
+    n = 0
+    for t in os.listdir(f"/proc/{pid}/task"):
+        try:
+            for l in open(f"/proc/{pid}/task/{t}/status"):
+                if l.startswith(("voluntary_ctxt", "nonvoluntary_ctxt")): n += int(l.split()[1])
+        except OSError: pass
+    return n
+try:
+    import waitress  # noqa: F401  the phone runs waitress; the dev server polls on its own
+    env = dict(os.environ, QS_DB=os.path.join(tempfile.mkdtemp(), "idle.db"), QS_PORT="5419")
+    srv = subprocess.Popen([sys.executable, os.path.join(here, "app.py")], env=env,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(60):
+        try: urllib.request.urlopen("http://127.0.0.1:5419/api/version", timeout=1); break
+        except Exception: time.sleep(0.25)
+    stream = urllib.request.urlopen("http://127.0.0.1:5419/api/events")   # the app is open
+    time.sleep(2); c0 = _ctx(srv.pid); time.sleep(15); idle = _ctx(srv.pid) - c0
+    t0 = time.perf_counter(); urllib.request.urlopen("http://127.0.0.1:5419/api/version").read(); lat = time.perf_counter() - t0
+    srv.terminate(); srv.wait(5)
+    check(f"idle with the app open, the server wakes at most 6 times in 15 s (was ~17, once a second): {idle}", idle <= 6, str(idle))
+    check("…and still answers at once", lat < 0.2, f"{lat*1000:.0f} ms")
+except ImportError:
+    print("  (waitress not installed: skipped)")
+hb = __import__("server.core", fromlist=["x"]).SSE_HEARTBEAT_S
+check(f"the live stream's heartbeat ({hb} s) is as rare as the proxies allow: over 40 s, under nginx's 60 s", 40 <= hb < 60, str(hb))
+
 with sync_playwright() as pw:
     b = pw.chromium.launch()
 
@@ -101,6 +133,25 @@ with sync_playwright() as pw:
     check("both searches went out, the slower first", sent[:2] == ["ham", "hampi"], str(sent))
     check("the list shows the answer for what the box says ('hampi'), not the late 'ham' one",
           shown == ["h2"], str(shown))
+    pg.close()
+
+    print("\n▸ A page of notes that arrives late")
+    pg = b.new_page(viewport={"width": 390, "height": 844})
+    pg.add_init_script("try{localStorage.setItem('hg_tour','1')}catch(e){}")
+    pg.goto(B + "/"); pg.wait_for_timeout(2500)
+    pg.evaluate("switchView('vNotes')"); pg.wait_for_timeout(300)
+    SLOW_PAGE[0] = 3.0                     # page 2 answers well after the search does
+    pg.evaluate("S.total = 999; S.loadedCount = 2; void loadMore()")   # scrolled to the end: page 2 requested (void: do not wait for it)
+    pg.wait_for_timeout(200)
+    pg.evaluate("S.q = 'hampi'; void loadNotes()")                    # what the search box does on input
+    pg.wait_for_timeout(1500)
+    searched = pg.evaluate("S.notes.map(n => n.id)")
+    pg.wait_for_timeout(3000)
+    SLOW_PAGE[0] = 0
+    shown = pg.evaluate("S.notes.map(n => n.id)")
+    check("the search answered first", searched == ["h2"], str(searched))
+    check("a page requested before a search doesn't land in the search results when it arrives later", shown == ["h2"], str(shown))
+    check("…and the loading spinner is cleared", pg.locator("#moreSpin").count() == 0)
     pg.close()
 
     print("\n▸ Waiting for an Ask answer")

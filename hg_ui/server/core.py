@@ -152,6 +152,11 @@ def _hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 _sse_clients: list[_queue.Queue] = []
+# Keeps an idle stream alive through the proxy. Every heartbeat wakes the phone
+# (and its cellular radio when the app is reached through the tunnel), so as
+# long as possible: under nginx's default 60 s proxy_read_timeout and
+# Cloudflare's 100 s idle limit. Was 25 s.
+SSE_HEARTBEAT_S = 50
 _sse_lock = __import__("threading").Lock()
 
 def _broadcast(event: str, data: dict):
@@ -173,7 +178,7 @@ def sse_stream():
             yield "event: connected\ndata: {}\n\n"
             while True:
                 try:
-                    msg = q.get(timeout=25)
+                    msg = q.get(timeout=SSE_HEARTBEAT_S)
                     yield msg
                 except _queue.Empty:
                     yield ": heartbeat\n\n"
