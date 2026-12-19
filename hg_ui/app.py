@@ -10,6 +10,15 @@ This file is only the entry point. The server itself lives in the `server/` pack
 one module per area (notes, trash, attachments, search, ask, insights, system …);
 see server/__init__.py for the map. Importing each module registers its routes.
 """
+import os as _os
+import platform as _platform
+
+# Before numpy loads (search ranking): on recent ARM phone CPUs numpy's bundled OpenBLAS can pick a kernel Android
+# leaves disabled and die with SIGILL. Plain ARMv8 kernels run everywhere. Same guard as hg_agent; an explicit
+# OPENBLAS_CORETYPE still wins.
+if _platform.machine().lower() in ("aarch64", "arm64", "armv8l"):
+    _os.environ.setdefault("OPENBLAS_CORETYPE", "ARMV8")
+
 import os, sys, hashlib, sqlite3  # noqa: F401 -- sqlite3: tests reach it as qs.sqlite3
 from pathlib import Path
 

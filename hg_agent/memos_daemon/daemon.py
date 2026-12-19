@@ -16,7 +16,7 @@ from .decision import decide
 from .anchor import parse_anchor, user_text_of, text_hash, content_hash, _now_iso
 from .formatting import build_suggested, build_approved
 from .calendar_client import CalendarClient
-from .embeddings import make_embedder
+from .embeddings import make_embedder, native_math_ok
 from .todo_store import TodoStore
 from .qs_client import QuicksilverClient
 from .jobs import JobStore
@@ -155,6 +155,12 @@ class MemosDaemon(JobQueueMixin, PeriodicMixin, RecoveryMixin, CalendarSyncMixin
         # Probe the relationship backend now so the operator sees the mode up
         # front (semantic vs lexical), rather than only on first correlation.
         if self.cfg.get("correlation_enabled", True) and self.embedder is not None:
+            if self.embedder.available():
+                ok, why = native_math_ok(getattr(self.embedder, "onnx_model_path", None))
+                if not ok:
+                    self.embedder.disable(why)
+                    log.warning(f"  embeddings: the similarity math crashed a test process ({why}); this CPU or "
+                                "proot cannot run it. Using keyword similarity so the daemon keeps running.")
             backend = "semantic (embeddings)" if self.embedder.available() else "lexical (keyword)"
             log.info(f"  relationships: {backend}")
         from .prompt import load_prompt, PROMPT_SCHEMA_VERSION

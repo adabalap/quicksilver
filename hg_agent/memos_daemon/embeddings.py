@@ -111,6 +111,55 @@ def ready_tokenizer(tok, max_length=256):
     tok.padding = Padding()
     return tok.compile()
 
+
+# A throwaway child runs the same native math the daemon is about to run in-process: one numpy matrix multiply the
+# size of the corpus and, for the onnx embedder, one full-length inference. If the child dies on a signal (SIGILL,
+# SIGSEGV), doing that in the daemon would kill it too -- and runit would restart it into the same death every few
+# seconds. Python exceptions in the child are not crashes and do not count.
+CANARY = r"""
+import sys
+import numpy as np
+a = np.random.default_rng(0).random((600, 384), dtype=np.float32)
+s = a @ a.T
+assert s.shape == (600, 600)
+if len(sys.argv) > 1 and sys.argv[1]:
+    import onnxruntime as ort
+    ort.set_default_logger_severity(3)
+    so = ort.SessionOptions()
+    so.intra_op_num_threads = 1
+    so.inter_op_num_threads = 1
+    sess = ort.InferenceSession(sys.argv[1], sess_options=so, providers=["CPUExecutionProvider"])
+    names = {i.name for i in sess.get_inputs()}
+    ids = np.random.default_rng(1).integers(1000, 20000, size=(1, 256), dtype=np.int64)
+    feed = {"input_ids": ids, "attention_mask": np.ones_like(ids)}
+    if "token_type_ids" in names:
+        feed["token_type_ids"] = np.zeros_like(ids)
+    sess.run(None, feed)
+print("ok")
+"""
+
+
+def native_math_ok(onnx_model: str | None = None, code: str = CANARY, timeout: float = 120.0):
+    """(ok, why). False only when the child died on a signal; timeouts and exceptions count as ok."""
+    import signal as _signal
+    import subprocess
+    import sys as _sys
+    try:
+        r = subprocess.run([_sys.executable, "-c", code, onnx_model or ""], capture_output=True,
+                           timeout=timeout, env=dict(_os.environ))
+    except subprocess.TimeoutExpired:
+        return True, "timed out (not a crash)"
+    except Exception as e:                                   # could not even start a child: do not block on it
+        return True, f"not checked: {e}"
+    if r.returncode < 0:
+        sig = -r.returncode
+        try:
+            name = _signal.Signals(sig).name
+        except ValueError:
+            name = "?"
+        return False, f"signal {sig} ({name})"
+    return True, "ok" if r.returncode == 0 else f"exit {r.returncode} (not a crash)"
+
 class Embedder:
     def __init__(self, model_name: str = "", cache_dir: str = "",
                  fallback_model: str = "", overrides: dict | None = None,
@@ -201,6 +250,7 @@ class Embedder:
             so.intra_op_num_threads = 1
             so.inter_op_num_threads = 1
             sess = ort.InferenceSession(mpath, sess_options=so, providers=["CPUExecutionProvider"])
+            self.onnx_model_path = mpath
             self._onnx = {"np": np, "tok": tok, "sess": sess,
                           "inputs": {i.name for i in sess.get_inputs()}}
             self._model, self._kind, self.ok = True, "onnx", True
@@ -264,8 +314,15 @@ class Embedder:
         return False
 
     def available(self) -> bool:
+        if getattr(self, "_disabled", ""):
+            return False
         self._ensure()
         return self.ok
+
+    def disable(self, why: str):
+        """Turn semantic mode off for this run: keyword similarity from here on."""
+        self._disabled = why or "disabled"
+        self.ok = False
 
     # ── encoding ──────────────────────────────────────────────────────────────
     def encode(self, text: str, kind: str = "passage") -> list[float] | None:
@@ -346,8 +403,15 @@ class MedhaEmbedder:
             log.info(f"  embeddings: {self.why}; search is keyword-only until it is back")
 
     def available(self) -> bool:
+        if getattr(self, "_disabled", ""):
+            return False
         self._ensure()
         return self.ok
+
+    def disable(self, why: str):
+        """Turn semantic mode off for this run: keyword similarity from here on."""
+        self._disabled = why or "disabled"
+        self.ok = False
 
     def encode(self, text: str, kind: str = "passage") -> list[float] | None:
         self._ensure()

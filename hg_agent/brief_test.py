@@ -416,11 +416,15 @@ def settle(d):
 
 
 d = D(medha_brief_ai=False)
+S["scheduled"] = {}
 d._maybe_medha_brief()
 titles = [i["title"] for i in S["section"]["items"]]
 check("a bill and a reminder reach the brief", S["puts"] == 1 and set(titles) == {"Water", "Dentist appointment"}, str(titles))
 check("each has a kind and a dueAt", all("kind" in i and "dueAt" in i for i in S["section"]["items"]))
-check("due-today items also get a silent notification that opens the note", len(S["notifs"]) == 2 and all(n["link"].startswith(APP + "/?") for n in S["notifs"].values()), str(S["notifs"]))
+# Shown now or held by Medha for its alert time, depending on the hour the test runs (it used to fail at 2 AM).
+_held = {**S["notifs"], **S["scheduled"]}
+check("due-today items also get a notification (now or at its time) that opens the note",
+      len(_held) == 2 and all(n["link"].startswith(APP + "/?") for n in _held.values()), str(_held))
 d._maybe_medha_brief()
 check("the next tick does nothing", S["puts"] == 1 and S["posts"] == 2)
 db.execute("UPDATE reminders SET dismissed=1 WHERE id='hr1'"); db.commit()
