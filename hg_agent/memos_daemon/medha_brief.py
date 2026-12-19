@@ -439,6 +439,44 @@ def reminder_candidates(db, now, app_base="", back=7, ahead=14):
     return out
 
 
+# Verbs a task starts with. Not exhaustive: anything that does not start
+# with one is still kept unless it ALSO reads as a name or a title (below).
+_TASK_VERBS = frozenset("""
+accept add apply arrange ask attend avail backup bake book bring buy call cancel change charge check choose
+clean clear close collect complete confirm connect contact continue convert copy create decide delete deliver
+deposit discuss do download draft drop email enroll ensure exchange file fill find finish fix follow get give
+go hand help hire inform install invite join keep learn let look mail make meet message move note notify
+open order organise organize pack pay phone pick plan post prepare print read recharge register reach remind
+remove renew reply request reschedule research reserve return review revisit schedule see sell send set
+share ship sign sort speak start stop submit take talk tell test text think top track transfer try unsubscribe
+update upgrade upload verify visit wait wash watch write
+""".split())
+_WORD = re.compile(r"[A-Za-z][A-Za-z'’-]*")
+
+
+def looks_like_task(text):
+    """Whether a found action item reads as something to DO.
+
+    Rejects only the clear misses the review list was full of: text that
+    opens with two capitalised words and no verb -- a name or a title
+    ("Thomas Blackwell D...", "Headroom GitHub Repo ...") the model filed as a
+    task. Everything else is kept, including any text that does not start in
+    Latin script (no English rule applies to Telugu), so a real task is never
+    dropped by guesswork. Rejected items stay in the app; only the brief skips
+    them."""
+    t = (text or "").strip()
+    if not t:
+        return False
+    if not ("A" <= t[0] <= "Z" or "a" <= t[0] <= "z"):
+        return True
+    words = _WORD.findall(t[:80])
+    if not words:
+        return True
+    if words[0].lower() in _TASK_VERBS or (len(words) > 1 and words[0].lower() in ("don't", "dont", "do")):
+        return True
+    return not (len(words) >= 2 and words[0][0].isupper() and words[1][0].isupper())
+
+
 def action_candidates(db, now, app_base="", limit=2):
     """Open action items from live notes, the longest-waiting first. Done or dismissed ones are not here, which is how
     ticking one off in the app takes it off the brief."""
@@ -447,10 +485,14 @@ def action_candidates(db, now, app_base="", limit=2):
         rows = db.execute(
             "SELECT a.id, a.note_id, a.text, a.created_at, n.body, a.blocked_by FROM action_items a JOIN notes n ON n.id=a.note_id "
             "WHERE a.done=0 AND COALESCE(a.dismissed,0)=0 AND n.archived=0 AND n.hidden=0 "
-            "ORDER BY a.created_at LIMIT ?", (int(limit),)).fetchall()
+            "ORDER BY a.created_at LIMIT ?", (int(limit) * 4,)).fetchall()   # room for the ones skipped below
     except Exception:
         return out
     for r in rows:
+        if len(out) >= int(limit):
+            break
+        if not looks_like_task(r["text"]):
+            continue          # a name or a title the model filed as a task; still in the app, not on the brief
         try:
             age = max(0, (now - datetime.fromisoformat((r["created_at"] or "")[:19])).days)
         except ValueError:
@@ -476,7 +518,11 @@ def followup_candidates(db, app_base=""):
         return out
     for r in rows:
         url = app_url(app_base, r["note_id"])
-        title = _clip("Stalled: " + (r["text"] or ""), MAX_TITLE)
+        # The task's own words; kind "nudge" (Medha v0.30.0: an hourglass,
+        # ochre, under "Whenever you have a minute") says it has gone quiet.
+        # A "Stalled:" prefix used to say that, and it leaked into headlines
+        # ("Tpplay and Stalled: Review your records.").
+        title = _clip(r["text"] or "", MAX_TITLE)
         # The task's own start, so the mark says how long it has waited.
         since = None
         try:
@@ -493,7 +539,7 @@ def followup_candidates(db, app_base=""):
         step = (r["step"] or "").strip()
         ctx = _also(r["note_title"] or "", title)
         text = f"Start with: {step}" if step else " · ".join(x for x in (reason, ctx) if x)
-        out.append({"key": f"fu-{r['id']}", "kind": "alert", "title": title,
+        out.append({"key": f"fu-{r['id']}", "kind": "nudge", "title": title,
                     "text": _clip(text, MAX_TEXT), "since": since,
                     "link": url, "note_url": url, "note_id": r["note_id"], "score": 300, "days": 0})
     return out

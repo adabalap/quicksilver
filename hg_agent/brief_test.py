@@ -33,7 +33,7 @@ S = {"section": None, "puts": 0, "dels": 0, "mode": "ok", "caps_brief": True, "t
      "notifs": {}, "posts": 0, "cancels": 0, "notify_ok": True, "link_ok": True,
      "swiped": set(), "active_api": True, "active_calls": 0,
      "actions": [], "acked": None, "beats": 0, "life_api": True}
-KINDS = {"bill", "date", "event", "alert", "done", "note"}
+KINDS = {"bill", "date", "event", "alert", "done", "note", "nudge"}
 
 
 class H(BaseHTTPRequestHandler):
@@ -216,7 +216,17 @@ db.execute("INSERT INTO followups (note_id, note_title, text, key, move, step, r
 db.execute("INSERT INTO followups (note_id, note_title, text, key, move, status) VALUES ('n2','Passport','Old','k2','drop','dismissed')"); db.commit()
 fc = medha_brief.followup_candidates(db, APP)
 check("a follow-up never says 'Tap to'", all("Tap to" not in c["text"] for c in fc))
-check("pending follow-ups only, with the suggested step", len(fc) == 1 and fc[0]["kind"] == "alert" and "portal" in fc[0]["text"] and fc[0]["link"] == APP + "/?note=n2", str(fc))
+check("pending follow-ups only, with the suggested step", len(fc) == 1 and fc[0]["kind"] == "nudge" and "portal" in fc[0]["text"] and fc[0]["link"] == APP + "/?note=n2", str(fc))
+check("a follow-up is titled in the task's own words, no 'Stalled:' prefix (kind says it)",
+      fc[0]["title"] == "Book the passport slot", fc[0]["title"])
+
+section("Found tasks must read as tasks")
+for t in ("Apply for Sriram Nagar 3rd Electric Meter", "Complete mess registration for Leo",
+          "Check with the Vi service centre", "call mom", "Don't forget the deposit",
+          "Passport renewal due soon", "ఆధార్ అప్‌డేట్ చేయాలి", "Vi", "Get Vi SIM converted"):
+    check(f"kept: {t!r}", medha_brief.looks_like_task(t))
+for t in ("Thomas Blackwell Draft notes", "Headroom GitHub Repository", "Gamble Family Names and Details", "", "   "):
+    check(f"skipped: {t!r} (a name or a title, not something to do)", not medha_brief.looks_like_task(t))
 
 section("Picking")
 allc = medha_brief.gather(db, NOW, amounts=False, app_base=APP)
@@ -225,7 +235,7 @@ check("five lines at most", len(items) <= 5)
 titles = [i["title"] for i in items]
 check("most urgent first: late before today before later", titles.index("HDB Loan") < titles.index("Tata Play") < titles.index("Bescom"), str(titles))
 check("every line has a kind Medha knows and a millisecond dueAt when dated", all(i["kind"] in KINDS and (("dueAt" not in i) or i["dueAt"] > 10**12) for i in items))
-check("an undated stalled task has no dueAt", all("dueAt" not in i for i in items if i["kind"] == "alert"))
+check("an undated stalled task has no dueAt", all("dueAt" not in i for i in items if i["kind"] == "nudge"))
 more = list(allc) + [dict(allc[0], key=f"x{n}", title=f"Extra {n}", score=1) for n in range(4)]
 mi = medha_brief.pick(more, app_base=APP)
 check("over five: the last line summarises the rest", len(mi) == 5 and mi[-1]["title"].startswith("+") and mi[-1]["kind"] == "note", str(mi[-1]))
@@ -321,7 +331,7 @@ db.execute("DELETE FROM reminders WHERE id='r1'"); db.commit()
 items = medha_brief.pick(medha_brief.gather(db, NOW, amounts=False, app_base=APP, rem_back=3, rem_ahead=2), app_base=APP)
 now = 1_000_000.0
 check("first post carries dueAt and kind", medha_brief.reconcile(db, cl, items, now=now) == "posted" and S["puts"] == 1
-      and all("dueAt" in i and "kind" in i for i in S["last"]["items"] if i["kind"] != "alert"))
+      and all("dueAt" in i and "kind" in i for i in S["last"]["items"] if i["kind"] not in ("alert", "nudge")))
 check("TTL is sent (24 h)", S["ttl"] == 86400)
 check("unchanged: nothing is sent", medha_brief.reconcile(db, cl, items, now=now + 60) == "same" and S["puts"] == 1)
 check("unchanged but old: re-posted so it keeps its place", medha_brief.reconcile(db, cl, items, now=now + 7 * 3600) == "posted" and S["puts"] == 2)

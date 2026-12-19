@@ -2,7 +2,7 @@
 
 > **Running on a phone?** Run hg_agent as a supervised service (survives closing the terminal, restarts on crash, starts at boot): see [`ops/termux/README.md`](../ops/termux/README.md).
 
-Version **1.6.7**. A small Python daemon that reads your notes in the Quicksilver (hg_ui) database and quietly adds what
+Version **1.6.8**. A small Python daemon that reads your notes in the Quicksilver (hg_ui) database and quietly adds what
 makes them useful: a title, tags, a summary, links to related notes, the tasks and dates buried in the text, a cleaned-up
 rewrite of short prose, and text pulled out of photos and voice notes. It answers questions about your notes, writes longer
 pieces from them, reads bills from your messages, and keeps Medha's Now brief and notifications in step with what needs you.
@@ -237,6 +237,7 @@ python tools/gen_config_doc.py --check      # every setting is documented and th
 | **1.6.4** | Medha's Now brief holds a slot for the best dated reminder and the longest-waiting task, so a run of bills no longer pushes them out |
 | **1.6.5** | The Now brief lists up to 12 rows (`medha_brief_max_items`), up to 5 actions and 5 undated reminders, each opening its own note; "+N more" appears only beyond that |
 | **1.6.6** | Every item in the Now brief is its own row that opens its note (up to 50, 25 actions, 20 undated reminders); if Medha trims a long list the agent posts what it accepts plus one "+N more" row |
+| **1.6.8** | Re-reading a note keeps each found task's id, age and done state (the brief showed old tasks as "10m" and Done from the widget could miss). Names and titles filed as tasks no longer reach the brief's review list. Follow-ups go to Medha as `nudge`, in their own words, without a "Stalled:" prefix. A quiet start-up log line no longer claims keyword-only search when the built-in model takes over |
 | **1.6.7** | The built-in model is unloaded after 5 idle minutes (`engine_idle_unload_s`), freeing about 3 GB so the camera app is not starved |
 | **1.6.1** | Video jobs wait for a cool phone before the sound and before each frame, log their progress, run after photos, voice and notes, and default to 3 frames; `hg_agent brief-check` explains what is (and isn't) in Medha's Now brief and notifications |
 | 1.6.0 | Video notes (sound transcribed, frames described); task extraction fixed so a cut-off model reply no longer turns `category`, `work` or `blocked_by` into tasks, and categories are saved; new `media_video_frames` and `media_video_max_s` |

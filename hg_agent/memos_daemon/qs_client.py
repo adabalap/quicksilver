@@ -609,6 +609,22 @@ class QuicksilverClient:
             _norm(r["text"]) for r in db.execute(
                 "SELECT text FROM action_items WHERE note_id=? AND dismissed=1",
                 (note_id,)).fetchall()}
+        # A re-extracted task with the same text is the SAME task: it keeps its
+        # id, its age and whether it was done. Without this every re-run gave
+        # each task a new id and a new created_at, so the brief showed a
+        # 35-day-old task as "10m", a Done tapped on the widget (sent back by
+        # id) pointed at a row that no longer existed, and a ticked-off task
+        # came back unticked.
+        prior = {}
+        for _cols in ("id, text, done, done_at, created_at", "id, text, done, NULL AS done_at, created_at"):
+            try:
+                for _r in db.execute(
+                        f"SELECT {_cols} FROM action_items "
+                        "WHERE note_id=? AND COALESCE(dismissed,0)=0", (note_id,)).fetchall():
+                    prior.setdefault(_norm(_r["text"]), _r)
+                break
+            except Exception:
+                prior = {}
         # Drop only the live (non-dismissed) rows; dismissed ones are the memory.
         db.execute("DELETE FROM action_items WHERE note_id=? AND COALESCE(dismissed,0)=0",
                    (note_id,))
@@ -637,16 +653,28 @@ class QuicksilverClient:
                     continue
                 if _norm(task) in dismissed_texts:
                     continue              # user rejected this — don't bring it back
+                was = prior.pop(_norm(task), None)
+                aid = was["id"] if was is not None else _nanoid(10)
                 # Prefer the extended insert; fall back if the columns are absent.
                 try:
                     db.execute(
                         "INSERT INTO action_items (id, note_id, text, category, blocked_by) "
                         "VALUES (?,?,?,?,?)",
-                        (_nanoid(10), note_id, task, category, blocked_by))
+                        (aid, note_id, task, category, blocked_by))
                 except Exception:
                     db.execute(
                         "INSERT INTO action_items (id, note_id, text) VALUES (?,?,?)",
-                        (_nanoid(10), note_id, task))
+                        (aid, note_id, task))
+                if was is not None:
+                    try:
+                        db.execute("UPDATE action_items SET done=?, done_at=?, created_at=? WHERE id=?",
+                                   (was["done"], was["done_at"], was["created_at"], aid))
+                    except Exception:
+                        try:      # an older table without done_at
+                            db.execute("UPDATE action_items SET done=?, created_at=? WHERE id=?",
+                                       (was["done"], was["created_at"], aid))
+                        except Exception:
+                            pass
 
         # Tags — the AI's tag set fully REPLACES the previous AI tags, so a
         # tag the model no longer considers relevant disappears on re-run
