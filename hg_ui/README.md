@@ -1,5 +1,7 @@
 # పాదరసం Quicksilver (hg_ui): private, on-device AI notes
 
+> **Running on a phone?** Run hg_ui as a supervised service (survives closing the terminal, restarts on crash, starts at boot): see [`ops/termux/README.md`](../ops/termux/README.md).
+
 Version **1.6.7**. A Progressive Web App on Flask + SQLite. You write the way you would on paper: messy, fast, unpunctuated.
 A local AI agent ([hg_agent](../hg_agent/README.md)) reads each note on your phone and quietly adds a title, tags, a summary,
 related notes, the tasks buried in the text and the dates that belong on a calendar. Later you can ask your notes a question

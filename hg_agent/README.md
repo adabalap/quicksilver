@@ -1,5 +1,7 @@
 # hg_agent: the on-device brain of పాదరసం Quicksilver
 
+> **Running on a phone?** Run hg_agent as a supervised service (survives closing the terminal, restarts on crash, starts at boot): see [`ops/termux/README.md`](../ops/termux/README.md).
+
 Version **1.6.7**. A small Python daemon that reads your notes in the Quicksilver (hg_ui) database and quietly adds what
 makes them useful: a title, tags, a summary, links to related notes, the tasks and dates buried in the text, a cleaned-up
 rewrite of short prose, and text pulled out of photos and voice notes. It answers questions about your notes, writes longer
