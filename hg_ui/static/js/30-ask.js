@@ -180,15 +180,25 @@ function askDate(d){
     const opt = Date.now()-t > 300*864e5 ? {day:"numeric",month:"short",year:"numeric"} : {day:"numeric",month:"short"};
     return t.toLocaleDateString("en-IN",opt); } catch(e){ return ""; }
 }
+// How well a source backs the sentence that cites it, in words. The old card
+// also showed a "% match" that was a relative retrieval rank (the top sources
+// always read 100%), right beside "weak support": two numbers that disagreed.
+// No label when the check can't judge (a note in another script than the answer).
+const REF_LEVEL = {
+  strong: ["rc-ok",   "Backs this",           "Most of the cited sentence's key words are in this note"],
+  partial:["rc-part", "Partly backs this",    "Some of the cited sentence's key words are in this note"],
+  weak:   ["rc-weak", "Barely mentions this", "Few of the cited sentence's key words are in this note"],
+};
 function askRefCard(r, t){
-  const pct = typeof r.relevance==="number" ? Math.round(Math.min(1,Math.max(0,r.relevance))*100) : null;
+  const lv = REF_LEVEL[r.level];
+  const sn = (r.snippet||"").toLowerCase();
+  const tags = (r.tags||[]).filter(x => !sn.includes("#"+String(x).toLowerCase())).slice(0,3);
   return `<div class="ask-ref-card" id="askRef${t}-${r.n}" data-id="${esc(r.id)}">
     <div class="rc-top"><span class="rc-n">${r.n}</span><span class="rc-t">${esc(r.title||"Untitled")}</span>
       <span class="rc-d">${esc(askDate(r.date))}</span></div>
-    <div class="rc-sn">${askHl(r.snippet, r.terms)}</div>
-    <div class="rc-meta">${pct!==null?`<span class="rc-bar" title="Retrieval match"><i style="width:${pct}%"></i></span><span>${pct}% match</span>`:""}
-      ${r.level==="weak"?`<span class="rc-weak" title="Few of the answer's key words appear in this note">weak support</span>`:""}
-      ${(r.tags||[]).slice(0,2).map(x=>`<span class="rc-tag">#${esc(x)}</span>`).join("")}</div>
+    ${r.snippet ? `<div class="rc-sn">${askHl(r.snippet, r.terms)}</div>` : ""}
+    <div class="rc-meta">${lv?`<span class="${lv[0]}" title="${lv[2]}">${lv[1]}</span>`:""}
+      ${tags.map(x=>`<span class="rc-tag">#${esc(x)}</span>`).join("")}</div>
   </div>`;
 }
 /* One question + its answer card. `t` is the turn's position in the thread, so

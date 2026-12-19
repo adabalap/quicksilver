@@ -119,6 +119,13 @@ def _ref_words(text: str) -> dict:
         out.setdefault(stem, w)
     return out
 
+_HASHTAG = re.compile(r"(?<!\w)#[\w-]+")
+
+def _latin_share(text: str) -> float:
+    """Share of the letters in `text` that are Latin script (0..1)."""
+    letters = [c for c in text or "" if c.isalpha()]
+    return (sum(1 for c in letters if c.isascii()) / len(letters)) if letters else 1.0
+
 def _ask_refs(answer: str, excerpts: list, cited_ids: list) -> list:
     """One reference per cited note, numbered by its position in `excerpts`
     (the same number the model was given). See block comment above."""
@@ -139,12 +146,23 @@ def _ask_refs(answer: str, excerpts: list, cited_ids: list) -> list:
         score = (len(hit) / len(cw)) if cw else 0.0
         level = ("partial" if len(cw) < 2 else
                  "strong" if score >= 0.5 else "partial" if score >= 0.2 else "weak")
-        # Best-matching sentence of the excerpt = the evidence snippet.
+        # The check compares words, so it cannot judge a note written in another
+        # script than the answer (an English answer citing a Telugu note shares
+        # no words with it). It used to call every such source "weak support";
+        # now it says nothing rather than something false.
+        if abs(_latin_share(claim) - _latin_share((ex.get("title") or "") + " " + text)) > 0.5:
+            level = None
+        # Best-matching sentence of the excerpt = the evidence snippet. Hashtags
+        # are left out: they are shown as tags already, and a note that opens with
+        # its tags used to show nothing but "#literature #pothana" here.
         best, best_n = "", -1
-        for part in _split_sents(text) or [text]:
+        for part in _split_sents(_HASHTAG.sub(" ", text)) or [""]:
+            part = re.sub(r"\s{2,}", " ", part).strip()
+            if not part:
+                continue
             k = sum(1 for st in _ref_words(part) if st in cw)
             if k > best_n:
-                best, best_n = part.strip(), k
+                best, best_n = part, k
         if len(best) > 240:
             best = best[:240].rsplit(" ", 1)[0] + "…"
         sn = _ref_words(best)

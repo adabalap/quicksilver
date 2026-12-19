@@ -70,10 +70,11 @@ body.ask-docked .fab{display:none}
 .rc-d{flex-shrink:0;font:600 11px var(--fm);color:var(--mut)}
 .rc-sn{margin-top:6px;font:13px/1.5 var(--fb);color:var(--ink2);overflow-wrap:anywhere}
 .rc-sn mark{background:color-mix(in srgb,var(--violet) 18%,transparent);color:inherit;border-radius:3px;padding:0 1px}
-.rc-meta{margin-top:7px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font:600 10.5px var(--fm);color:var(--mut)}
-.rc-bar{width:44px;height:4px;border-radius:2px;background:var(--line);overflow:hidden;display:inline-block}
-.rc-bar i{display:block;height:100%;background:var(--violet)}
-.rc-weak{color:var(--rose);background:color-mix(in srgb,var(--rose) 14%,transparent);border-radius:6px;padding:1px 6px}
+.rc-meta{margin-top:7px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font:600 11px var(--fm);color:var(--mut)}
+.rc-ok,.rc-part,.rc-weak{border-radius:6px;padding:2px 7px;font:600 11px var(--fd)}
+.rc-ok{color:var(--teal,#2a9d8f);background:color-mix(in srgb,var(--teal,#2a9d8f) 14%,transparent)}
+.rc-part{color:var(--ink2);background:var(--line)}
+.rc-weak{color:var(--rose);background:color-mix(in srgb,var(--rose) 14%,transparent)}
 .rc-tag{color:var(--violet)}
 .ask-more{appearance:none;cursor:pointer;border:none;background:none;padding:0;margin-top:10px;display:block;
   font:700 12px var(--fd);color:var(--mut);text-decoration:underline;text-underline-offset:2px}
