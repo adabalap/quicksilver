@@ -13,6 +13,7 @@
 #
 # Usage:
 #   ./install-services.sh                      both in the proot "fedora", checkout /root/sandbox/quicksilver
+#   ./install-services.sh --user adabalap      log into the proot as this user (checkout ~/sandbox/quicksilver there)
 #   ./install-services.sh --distro debian      another proot-distro name
 #   ./install-services.sh --repo /root/src/quicksilver
 #   ./install-services.sh --ui-on-host         hg_ui runs in Termux itself, only hg_agent in the proot
@@ -24,13 +25,15 @@
 set -euo pipefail
 
 DISTRO=fedora
-REPO=/root/sandbox/quicksilver
+PUSER=""
+REPO=""
 UI_ON_HOST=0
 WAKE=1
 REMOVE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --distro) DISTRO="$2"; shift 2 ;;
+    --user) PUSER="$2"; shift 2 ;;
     --repo) REPO="$2"; shift 2 ;;
     --ui-on-host) UI_ON_HOST=1; shift ;;
     --no-wake-lock) WAKE=0; shift ;;
@@ -41,6 +44,14 @@ while [ $# -gt 0 ]; do
 done
 
 : "${PREFIX:?run this in Termux (PREFIX is not set) — not inside the proot}"
+# The proot user decides HOME, and so which ~/.quicksilver (notes, config, logs) the services use.
+if [ -n "$PUSER" ]; then
+  LOGIN="proot-distro login $DISTRO --user $PUSER --shared-tmp --"
+  REPO="${REPO:-/home/$PUSER/sandbox/quicksilver}"
+else
+  LOGIN="proot-distro login $DISTRO --shared-tmp --"
+  REPO="${REPO:-/root/sandbox/quicksilver}"
+fi
 SVDIR="$PREFIX/var/service"
 LOGDIR="$PREFIX/var/log/sv"
 BOOT="$HOME/.termux/boot/start-quicksilver"
@@ -59,7 +70,7 @@ fi
 
 command -v sv >/dev/null || { echo "Needs termux-services:  pkg install termux-services  then restart Termux once, and re-run."; exit 1; }
 command -v proot-distro >/dev/null || { echo "Needs proot-distro:  pkg install proot-distro"; exit 1; }
-proot-distro login "$DISTRO" -- test -x "$REPO/hg_agent/bin/hg_agent" \
+$LOGIN test -x "$REPO/hg_agent/bin/hg_agent" \
   || { echo "No checkout at $REPO inside '$DISTRO'. Clone it there first (see ops/termux/README.md), or pass --repo."; exit 1; }
 
 # A service's run script: exec all the way down, so runit's supervised pid is
@@ -88,7 +99,7 @@ LOG
   echo "service $name → $cmd"
 }
 
-IN_PROOT="proot-distro login $DISTRO --shared-tmp --"
+IN_PROOT="$LOGIN"
 write_service hg_agent "$IN_PROOT $REPO/hg_agent/bin/hg_agent run"
 if [ "$UI_ON_HOST" = 1 ]; then
   write_service hg_ui "$HOME/sandbox/quicksilver/hg_ui/bin/hg_ui run"

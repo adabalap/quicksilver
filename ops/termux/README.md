@@ -39,9 +39,9 @@ Back in **Termux**:
 
 ```sh
 sv down hg_ui hg_agent 2>/dev/null    # only if you had your own services with these names
-cp $PREFIX/var/lib/proot-distro/installed-rootfs/fedora/root/sandbox/quicksilver/ops/termux/install-services.sh ~/
+cp $PREFIX/var/lib/proot-distro/installed-rootfs/fedora/home/<you>/sandbox/quicksilver/ops/termux/install-services.sh ~/   # or …/fedora/root/sandbox/… as root
 ~/install-services.sh --help          # the options
-~/install-services.sh
+~/install-services.sh --user adabalap # if you log into the proot as a user, not root
 ```
 
 It writes the two services, the boot hook and `qs-deploy`, starts both, and
