@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""One embedding model on the phone: the agent uses Medha's when it has one.
+
+MiniLM in the agent is English-only and is a second model in memory beside
+Medha's EmbeddingGemma. With embed_provider "auto" the agent now asks Medha's
+/v1/embeddings (query or document mode), keeps MiniLM for a phone without
+Medha's model, and does not flip between the two (each flip re-embeds every note).
+
+    python embed_provider_test.py
+"""
+import os, sys, json, math, sqlite3, tempfile, threading, time, logging, urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+logging.disable(logging.CRITICAL)
+G, R, Y, X = "\033[32m", "\033[31m", "\033[33m", "\033[0m"
+_ok = _bad = 0
+def check(name, cond, detail=""):
+    global _ok, _bad
+    if cond: _ok += 1; print(f"  {G}✓{X} {name}")
+    else: _bad += 1; print(f"  {R}✗ {name}{X}" + (f"  → {detail}" if detail else ""))
+def section(t): print(f"\n{Y}▸ {t}{X}")
+
+from memos_daemon import embeddings as E
+
+MODE = ["ok"]; SEEN = []
+class Medha(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        SEEN.append({"type": body.get("input_type"), "prio": self.headers.get("X-Medha-Priority"),
+                     "auth": self.headers.get("Authorization"), "input": body.get("input")})
+        if MODE[0] == "501":
+            self.send_response(501); self.end_headers(); self.wfile.write(b'{"error":"no embedding model"}'); return
+        if MODE[0] == "401":
+            self.send_response(401); self.end_headers(); return
+        vec = [3.0, 4.0] + [0.0] * 766 if body.get("input_type") == "query" else [0.0, 0.0, 6.0, 8.0] + [0.0] * 764
+        out = json.dumps({"object": "list", "model": "embeddinggemma-300m",
+                          "data": [{"object": "embedding", "index": i, "embedding": vec} for i, _ in enumerate(body["input"])]}).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(out))); self.end_headers(); self.wfile.write(out)
+    def log_message(self, *a): pass
+srv = ThreadingHTTPServer(("127.0.0.1", 0), Medha); PORT = srv.server_address[1]
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+URL = f"http://127.0.0.1:{PORT}"
+DOWN = "http://127.0.0.1:9"
+
+tmp = tempfile.mkdtemp()
+def db_with_index(model):
+    p = os.path.join(tmp, f"{len(os.listdir(tmp))}.db")
+    con = sqlite3.connect(p); con.execute("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT)")
+    if model: con.execute("INSERT INTO settings VALUES ('embed_active', ?, '')", (json.dumps({"model": model, "dim": 768}),))
+    con.commit(); con.close(); return p
+def cfg(**kw):
+    c = {"medha_url": URL, "medha_token": "tok123", "embed_model": "", "db_path": db_with_index("")}
+    c.update(kw); return c
+
+section("Medha has an embedding model")
+MODE[0] = "ok"; SEEN.clear()
+e = E.make_embedder(cfg())
+check("auto picks Medha", isinstance(e, E.MedhaEmbedder) and e.available())
+check("…tagged with Medha's model, so stored vectors say what made them", e.tag == "medha:embeddinggemma-300m" and e.dim == 768, (e.tag, e.dim))
+SEEN.clear(); q = e.encode("ఈ రోజు వర్షం", kind="query")
+check("a search asks for a query embedding, ahead of background work", SEEN[-1]["type"] == "query" and SEEN[-1]["prio"] == "interactive")
+check("…with the token", SEEN[-1]["auth"] == "Bearer tok123")
+check("…and comes back unit length", abs(math.sqrt(sum(x * x for x in q)) - 1) < 1e-9 and abs(q[0] - 0.6) < 1e-9)
+SEEN.clear(); d = e.encode("note text")
+check("indexing a note asks for a document embedding, as background work", SEEN[-1]["type"] == "document" and SEEN[-1]["prio"] == "batch" and d[2] == 0.6)
+check("the Medha profile adds no prefixes of its own (Medha applies EmbeddingGemma's)", e.profile["query_prefix"] == "" and e.profile["passage_prefix"] == "")
+check("…and uses relative cut-offs, not a floor measured for another model", e.profile["floor_search"] is None and e.profile["margin"])
+
+section("Medha has no embedding model, or isn't there")
+MODE[0] = "501"
+e = E.make_embedder(cfg())
+check("auto falls back to the agent's own model", isinstance(e, E.Embedder))
+e = E.make_embedder(cfg(medha_url=DOWN))
+check("…and the same when Medha isn't running", isinstance(e, E.Embedder))
+e = E.make_embedder(cfg(embed_provider="medha"))
+check("forced to Medha, it says why it can't embed", isinstance(e, E.MedhaEmbedder) and not e.available() and "no embedding model" in e.why, e.why)
+MODE[0] = "401"
+e = E.make_embedder(cfg(embed_provider="medha"))
+check("a rejected token is named as the reason", not e.available() and "token" in e.why, e.why)
+MODE[0] = "ok"
+e = E.make_embedder(cfg(embed_provider="local"))
+check("embed_provider local keeps the agent's own model even when Medha has one", isinstance(e, E.Embedder))
+e = E.make_embedder(cfg(embeddings_enabled=False))
+check("embeddings off means no model at all, as before", isinstance(e, E.Embedder) and not e.available())
+
+section("No flip-flopping between models")
+e = E.make_embedder(cfg(medha_url=DOWN, db_path=db_with_index("medha:embeddinggemma-300m")))
+check("an index built with Medha waits for Medha when it's down at start-up", isinstance(e, E.MedhaEmbedder) and not e.available())
+check("…embedding nothing meanwhile (search is keyword-only), rather than mixing models", e.encode("x") is None)
+e.url = URL; e._next_probe = 0
+check("…and picks up again once Medha answers", e.available() and e.encode("x") is not None)
+SEEN.clear()
+e2 = E.MedhaEmbedder(DOWN); e2.available(); e2.available(); e2.encode("a"); e2.encode("b")
+check("while Medha is down it isn't asked again and again (one look per 10 minutes)",
+      e2._next_probe - time.monotonic() > 500)
+e = E.make_embedder(cfg(medha_url=DOWN, db_path=db_with_index("all-MiniLM-L6-v2")))
+check("an index built with the agent's own model stays with it when Medha is down", isinstance(e, E.Embedder))
+
+section("Search through the agent's query sidecar")
+from memos_daemon.parts.indexing import IndexingMixin
+class A(IndexingMixin):
+    pass
+a = A(); a.cfg = {"embed_sidecar_port": 0}
+import socket
+s_ = socket.socket(); s_.bind(("127.0.0.1", 0)); sp = s_.getsockname()[1]; s_.close()
+a.cfg["embed_sidecar_port"] = sp; a.embedder = E.make_embedder(cfg())
+a._start_embed_sidecar(); time.sleep(0.5)
+SEEN.clear()
+r = json.loads(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{sp}/embed",
+        data=json.dumps({"text": "hampi trip", "kind": "query"}).encode(), headers={"Content-Type": "application/json"})).read())
+check("the app's search gets Medha's query vector, labelled with Medha's model",
+      r["model"] == "medha:embeddinggemma-300m" and len(r["embedding"]) == 768 and SEEN[-1]["type"] == "query", str({k: r[k] for k in ("model", "dim")}))
+
+print(f"\n{G if not _bad else R}{_ok} passed, {_bad} failed{X}")
+sys.exit(1 if _bad else 0)

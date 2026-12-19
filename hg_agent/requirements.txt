@@ -1,0 +1,16 @@
+# hg_agent — Python packages.  Install:  pip install -r requirements.txt
+# (In the Fedora proot or a plain Linux Python, add --break-system-packages if pip refuses.)
+#
+# REQUIRED: the daemon will not start without these.
+requests>=2.28            # talks to Medha (brief, notifications, model) and to hg_ui
+
+# RECOMMENDED: the daemon starts without them, but does less.
+numpy>=1.24               # fast related-notes / correlation maths (falls back to slower pure Python)
+onnxruntime>=1.16         # local embeddings for search and related notes, no PyTorch
+tokenizers>=0.15          #   (with onnxruntime; first start downloads ~90 MB once)
+setproctitle>=1.3         # shows "hg_agent" in ps/top instead of "python3"
+
+# OPTIONAL, only if you turn the feature on — see requirements-calendar.txt
+# (Google Calendar). Not listed: sentence-transformers (pulls in PyTorch,
+# ~2 GB; onnxruntime above does the same job) and litert_lm (only for the
+# built-in model; with medha_url set, Medha runs the model).

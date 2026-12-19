@@ -1,0 +1,6 @@
+# Only for calendar_enabled=true (docs/CALENDAR_SETUP.md).
+#   pip install -r requirements-calendar.txt
+google-api-python-client>=2.100
+google-auth>=2.23
+google-auth-oauthlib>=1.1
+python-dateutil>=2.8
