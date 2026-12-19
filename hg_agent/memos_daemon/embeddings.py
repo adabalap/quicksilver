@@ -94,6 +94,23 @@ def profile_for(model_name: str, overrides: dict | None = None) -> dict:
     return prof
 
 
+
+def ready_tokenizer(tok, max_length=256):
+    """A tokenizer that truncates to max_length and pads, under either tokenizers API.
+
+    tokenizers 1.0 (Dec 2026) removed enable_truncation()/enable_padding(): truncation and padding are properties,
+    and encoding happens on tok.compile(). Pip installs the newest release, so a fresh phone got 1.0 and the onnx
+    embedder failed with "'Tokenizer' object has no attribute 'enable_truncation'". Both APIs return encodings with
+    .ids and .attention_mask, which is all _onnx_run reads."""
+    if hasattr(tok, "enable_truncation"):                    # tokenizers < 1.0
+        tok.enable_truncation(max_length=max_length)
+        tok.enable_padding()
+        return tok
+    from tokenizers import Padding, Truncation              # tokenizers >= 1.0
+    tok.truncation = Truncation(max_length=max_length)
+    tok.padding = Padding()
+    return tok.compile()
+
 class Embedder:
     def __init__(self, model_name: str = "", cache_dir: str = "",
                  fallback_model: str = "", overrides: dict | None = None,
@@ -173,9 +190,13 @@ class Embedder:
             return False
         try:
             mpath, tpath = self._onnx_files(name)
-            tok = Tokenizer.from_file(tpath)
-            tok.enable_truncation(max_length=256)
-            tok.enable_padding()
+            tok = ready_tokenizer(Tokenizer.from_file(tpath), 256)
+            # Errors only: onnxruntime probes /sys/class/drm for GPUs, which a proot cannot read, and logs a
+            # scary-looking "GPU device discovery failed" warning. We run on the CPU provider anyway.
+            try:
+                ort.set_default_logger_severity(3)
+            except Exception:
+                pass
             so = ort.SessionOptions()
             so.intra_op_num_threads = 1
             so.inter_op_num_threads = 1
@@ -233,9 +254,11 @@ class Embedder:
                      "and search will use semantic similarity.")
             return True
         except ImportError:
-            log.warning("  embeddings: sentence-transformers not installed "
-                        "(pip install sentence-transformers). Falling back to "
-                        "lexical similarity.")
+            # sentence-transformers is the last resort, not the advice: it pulls in PyTorch (~2 GB). The onnx path
+            # above does the same job with onnxruntime + tokenizers (requirements.txt), so point there.
+            log.warning("  embeddings: no local model loaded; using keyword similarity. For semantic search, "
+                        "`pip install -r requirements.txt` (onnxruntime + tokenizers, no PyTorch); see the line "
+                        "above if onnx failed.")
         except Exception as e:
             log.warning(f"  embeddings: failed to load '{name}': {e}.")
         return False
