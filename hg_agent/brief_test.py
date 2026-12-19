@@ -305,6 +305,18 @@ check("first post carries dueAt and kind", medha_brief.reconcile(db, cl, items, 
 check("TTL is sent (24 h)", S["ttl"] == 86400)
 check("unchanged: nothing is sent", medha_brief.reconcile(db, cl, items, now=now + 60) == "same" and S["puts"] == 1)
 check("unchanged but old: re-posted so it keeps its place", medha_brief.reconcile(db, cl, items, now=now + 7 * 3600) == "posted" and S["puts"] == 2)
+t = now + 7 * 3600 + 400
+held = S["section"]; S["section"] = None                    # Medha reinstalled: its store is gone
+check("unchanged, but Medha lost it: posted again", medha_brief.reconcile(db, cl, items, now=t) == "posted" and S["puts"] == 3
+      and S["section"] is not None, str(S["puts"]))
+S["section"] = None
+check("asked at most every 5 minutes: inside that, the hash is trusted",
+      medha_brief.reconcile(db, cl, items, now=t + 30) == "same" and S["puts"] == 3)
+check("after 5 minutes it asks again and re-posts", medha_brief.reconcile(db, cl, items, now=t + 30 + 301) == "posted" and S["puts"] == 4)
+bad = medha_brief.MedhaBrief(BASE, "bad", sleep=lambda s: None)
+check("Medha unreachable or refusing: no burst of re-posts", medha_brief.reconcile(db, bad, items, now=t + 2000) == "same" and S["puts"] == 4)
+check("held_rows counts our section's rows", medha_brief.held_rows({"sections": [{"items": [1, 2]}, {"items": [3]}]}) == 3
+      and medha_brief.held_rows({}) == 0 and medha_brief.held_rows(None) == 0)
 check("none left: the section is deleted, once", medha_brief.reconcile(db, cl, [], now=now + 8 * 3600) == "cleared" and S["section"] is None
       and medha_brief.reconcile(db, cl, [], now=now + 9 * 3600) == "empty" and S["dels"] == 1)
 

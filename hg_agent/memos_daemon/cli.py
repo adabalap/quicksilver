@@ -70,7 +70,8 @@ def cmd_brief_check(args, cfg):
             print(f"capabilities call failed: {e.status} {e.code} {e} {('· ' + hint) if hint else ''}")
         try:
             cur = client.read()
-            print(f"brief widget now holds {len(cur.get('items') or [])} item(s)")
+            print(f"Medha holds {mb.held_rows(cur)} brief row(s) from this agent"
+                  + ("" if mb.held_rows(cur) else "  <- empty: the daemon re-posts within 5 minutes"))
         except mb.BriefError as e:
             print(f"couldn't read the widget: {e.status} {e}")
     else:

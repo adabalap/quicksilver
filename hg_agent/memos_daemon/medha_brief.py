@@ -12,6 +12,7 @@ import urllib.request
 from datetime import datetime, time as dtime, timedelta
 
 from . import sms
+from .logging_setup import log
 
 # MAX_ITEMS is `pick`'s DEFAULT, not a cap on anything: brief_source always
 # passes limit=medha_brief_max_items (50), and _put_fitting shortens the list
@@ -827,6 +828,32 @@ def _more_row(items, shown):
     return _pointer(len(items) - shown, link, _obligation if v2 else _item)
 
 
+# When Medha was last asked whether it still holds our brief; per process, so a
+# restarted daemon checks at once.
+_VERIFIED_AT = [0.0]
+VERIFY_EVERY_S = 300
+
+
+def held_rows(reply):
+    """Rows in our own section of a GET /widget/content reply (it lists only the caller's section)."""
+    secs = reply.get("sections") if isinstance(reply, dict) else None
+    return sum(len(s.get("items") or []) for s in secs if isinstance(s, dict)) if isinstance(secs, list) else 0
+
+
+def _medha_still_holds(client, now):
+    """The hash above says "already posted", but Medha can lose what it holds without telling us: an uninstall
+    and reinstall wipes its store, and an expired section is dropped. Trusting the hash left the widget empty for
+    up to refresh_s (6 h) while the log said nothing. So ask Medha, at most every VERIFY_EVERY_S. Any error answers
+    "still holds": the old behaviour, never a burst of re-posts while Medha is unreachable."""
+    if now - _VERIFIED_AT[0] < VERIFY_EVERY_S:
+        return True
+    _VERIFIED_AT[0] = now
+    try:
+        return held_rows(client.read()) > 0
+    except BriefError:
+        return True
+
+
 def reconcile(db, client, items, refresh_s=6 * 3600, ttl_s=24 * 3600, now=None, force=False,
               protocol=1):
     """Make Medha's section match `items`: 'posted' | 'cleared' | 'same' | 'empty'.
@@ -852,7 +879,9 @@ def reconcile(db, client, items, refresh_s=6 * 3600, ttl_s=24 * 3600, now=None, 
         db.commit()
         return "cleared"
     if not force and h == last_h and now - posted < refresh_s:
-        return "same"
+        if _medha_still_holds(client, now):
+            return "same"
+        log.info("  📋 Medha no longer holds the brief (reinstalled or cleared?) -- posting it again")
     res, items = _put_fitting(client, items, ttl_s, protocol)
     sms._set_setting(db, "medha_brief_hash", h)
     sms._set_setting(db, "medha_brief_posted_at", str(now))
