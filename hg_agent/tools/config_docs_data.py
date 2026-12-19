@@ -7,7 +7,7 @@ or stale. Entry: key -> (what it does and what happens at different values, exam
 GROUPS = [
     ("Where things live", ["backend", "db_path", "quicksilver_url", "state_file", "log_file", "pending_writes_file", "display_timezone", "dry_run"]),
     ("Choosing the model engine", ["engine", "model_path", "medha_url", "medha_token", "medha_timeout_s", "medha_busy_wait_s", "medha_error_backoff_s", "engine_recheck_s", "engine_idle_unload_s", "medha_multimodal", "model_max_num_tokens", "use_session_generation", "prompt_file"]),
-    ("Medha Now brief and notifications", ["medha_brief", "medha_brief_link", "medha_brief_bills", "medha_brief_reminders", "medha_brief_followups", "medha_brief_actions", "medha_brief_actions_max", "medha_brief_max_items", "medha_brief_reminder_back_days", "medha_brief_reminder_ahead_days", "medha_brief_notify", "medha_brief_notify_max", "medha_brief_notify_days", "medha_brief_ai", "medha_brief_ai_top", "medha_brief_ai_tokens", "medha_brief_amounts", "medha_brief_pay_links", "medha_brief_refresh_hours", "medha_brief_ttl_hours"]),
+    ("Medha Now brief and notifications", ["medha_brief", "medha_brief_link", "medha_brief_bills", "medha_brief_reminders", "medha_brief_followups", "medha_brief_actions", "medha_brief_actions_max", "medha_brief_max_items", "medha_brief_reminder_back_days", "medha_brief_reminder_ahead_days", "medha_brief_notify", "medha_brief_notify_max", "medha_brief_notify_days", "medha_notify_lead_min", "medha_heartbeat_minutes", "medha_brief_review", "medha_brief_ai", "medha_brief_ai_top", "medha_brief_ai_tokens", "medha_brief_amounts", "medha_brief_pay_links", "medha_brief_refresh_hours", "medha_brief_ttl_hours"]),
     ("Medha notification stream (captures)", ["captures_enabled", "captures_poll_seconds", "captures_max_pages", "captures_corroborate_hours"]),
     ("Saved from Medha's brief", ["saved_poll_seconds"]),
     ("Liveness", ["liveness_seconds"]),
@@ -66,6 +66,9 @@ D = {
 "medha_brief_notify": ("Post a silent phone notification, with a link that opens the note or bill, for what is due today or late. It is cancelled automatically when the item is done.", "`true`"),
 "medha_brief_notify_max": ("Most notifications at once.", "`3`"),
 "medha_brief_notify_days": ("How far ahead notifications reach. 0 is due today or late, 1 adds tomorrow, and so on.", "`0`; `1` to be told the day before"),
+"medha_notify_lead_min": ("With Medha v0.28 or later, a timed item's notification is scheduled on the phone for this many minutes before it; dates and bills at 09:00 on the day. Each has Done and Snooze buttons.", "`30`; `60` for more warning"),
+"medha_heartbeat_minutes": ("How often the agent tells Medha it is alive. Silent for three times this, and the widget shows the brief as stale instead of all clear.", "`10`"),
+"medha_brief_review": ("Undated tasks the model found in a note wait under To review in the brief (Accept / Not a task) and never reach the widget or a notification until you accept them. Bills, dated reminders and anything you wrote yourself are not gated.", "`true`; `false` to send everything straight through"),
 "medha_brief_ai": ("Let the model write one useful line per item from its note, in the background and only when the phone is cool. Off, lines are plain facts like the due date.", "`true`"),
 "medha_brief_ai_top": ("How many of the top items get a model-written line.", "`3`"),
 "medha_brief_ai_tokens": ("Output limit for each of those lines (about 110 characters fit in 48).", "`48`"),

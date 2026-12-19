@@ -26,6 +26,9 @@ DEFAULT_CONFIG = {
     "medha_brief_notify": True,     # silent notification with the note's link for what is due today or late; cancelled when done
     "medha_brief_notify_max": 3,
     "medha_brief_notify_days": 0,   # 0 = due today or late; 1 also tomorrow; and so on
+    "medha_notify_lead_min": 30,    # a timed item's notification comes this long before it (Medha v0.28 schedules it)
+    "medha_heartbeat_minutes": 10,  # tell Medha we are alive; silent 3x this and the brief shows as stale
+    "medha_brief_review": True,     # undated tasks the model inferred wait in To review until you accept them
     "medha_brief_ai": True,         # the model writes a useful line per item from its note, in the background, only when cool
     "medha_brief_ai_top": 3,
     "medha_brief_ai_tokens": 48,

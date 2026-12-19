@@ -84,13 +84,33 @@ class MedhaBrief:
                 raise last
         raise last or BriefError(0, "transport", "no response")
 
-    def notify(self, nid, title, text, silent=True, link=""):
-        """Medha v0.12 takes `link` (the tap opens it) and answers {tapOpens: "link"|"medha", linkDropped}."""
+    def notify(self, nid, title, text, silent=True, link="", at=None, item_id=None, due_at=None):
+        """Medha v0.12 takes `link` (the tap opens it) and answers {tapOpens: "link"|"medha", linkDropped}.
+        v0.28 takes `at` (epoch ms: Medha shows it then, {scheduled: true}), `itemId` (Done / Snooze buttons that
+        come back through /brief/actions) and `dueAt`. Older Medha ignores all three and shows it now."""
         body = {"id": nid, "title": _clip(title, 200) or "Quicksilver", "text": str(text or "")[:2000],
                 "ongoing": False, "silent": bool(silent), "progressCurrent": -1, "progressMax": -1}
         if link:
             body["link"] = link
+        if at:
+            body["at"] = int(at)
+        if item_id:
+            body["itemId"] = str(item_id)[:MAX_ID]
+        if due_at:
+            body["dueAt"] = int(due_at)
         return self._call("POST", "/notify", body)
+
+    def heartbeat(self, every_s):
+        """Medha v0.28: 'alive, and I will say so every every_s'. Silent for three of those and the brief shows as
+        stale instead of 'all clear'. 404 on older builds."""
+        return self._call("POST", "/widget/heartbeat", {"everySeconds": int(every_s)})
+
+    def actions(self, since=0):
+        """Medha v0.28: what you did to our items on the phone (Done / Snooze / Not a task / Accept)."""
+        return self._call("GET", f"/brief/actions?since={int(since)}")
+
+    def actions_ack(self, through):
+        return self._call("POST", f"/brief/actions/ack?through={int(through)}")
 
     def notify_cancel(self, nid):
         return self._call("DELETE", "/notify/" + urllib.request.quote(str(nid), safe=""))
@@ -400,7 +420,8 @@ def reminder_candidates(db, now, app_base="", back=7, ahead=14):
                     "score": 900 - days * 10 if days < 0 else 700 - days * 5,
                     "ai_ctx": (r["body"] or "")[:600], "days": days})
     for r in db.execute(          # reminders with no resolvable date: still worth a line, never above a dated one
-            "SELECT x.id, x.note_id, x.title, x.datetime_hint, n.body FROM reminders x JOIN notes n ON n.id=x.note_id "
+            "SELECT x.id, x.note_id, x.title, x.datetime_hint, n.body, COALESCE(x.source,'agent') AS source "
+            "FROM reminders x JOIN notes n ON n.id=x.note_id "
             "WHERE COALESCE(x.dismissed,0)=0 AND n.archived=0 AND n.hidden=0 AND COALESCE(x.datetime_resolved,'')='' "
             "ORDER BY x.rowid DESC LIMIT 20"):
         if r["id"] in billrem:
@@ -412,7 +433,9 @@ def reminder_candidates(db, now, app_base="", back=7, ahead=14):
         out.append({"key": f"rem-{r['id']}", "kind": "note", "title": rtitle,
                     "text": _clip(" · ".join(x for x in ((f"When: {hint}" if hint else ""), rctx) if x), MAX_TEXT),
                     "link": url, "note_url": url, "note_id": r["note_id"], "score": 250,
-                    "ai_ctx": (r["body"] or "")[:600], "days": 0})
+                    "ai_ctx": (r["body"] or "")[:600], "days": 0,
+                    # The model found it and gave it no date: To review, until accepted.
+                    "inferred": r["source"] != "user"})
     return out
 
 
@@ -438,7 +461,7 @@ def action_candidates(db, now, app_base="", limit=2):
                     "text": _clip(_also(_note_title(db, r["note_id"], r["body"]), atitle), MAX_TEXT),
                     "since": _iso_ms(r["created_at"]),
                     "link": url, "note_url": url, "note_id": r["note_id"], "score": 150 + min(age, 30),
-                    "ai_ctx": (r["body"] or "")[:600], "days": 0})
+                    "ai_ctx": (r["body"] or "")[:600], "days": 0, "inferred": True})
     return out
 
 
@@ -661,7 +684,7 @@ def sig(c):
 
 
 def gather(db, now=None, amounts=True, pay_links=False, app_base="", bills=True, reminders=True, followups=True,
-           actions=False, rem_back=7, rem_ahead=14, actions_max=2, manual_bills_only=False):
+           actions=False, rem_back=7, rem_ahead=14, actions_max=2, manual_bills_only=False, review=True):
     now = now or datetime.now()
     c = []
     if bills:
@@ -672,7 +695,15 @@ def gather(db, now=None, amounts=True, pay_links=False, app_base="", bills=True,
         c += followup_candidates(db, app_base)
     if actions:
         c += action_candidates(db, now, app_base, actions_max)
-    return c
+    # What you decided on the phone, one item per obligation (collapse_same), and the review gate -- applied here so
+    # the brief, the notifications and brief-check all see the same list. (collapse_same used to run in pick() only,
+    # so a task and its reminder were one brief row but could still be two notifications.)
+    from . import brief_actions as ba
+    try:
+        dec = ba.decisions(db)
+    except Exception:
+        dec = {}
+    return ba.gate_and_filter(collapse_same(c), dec, now.timestamp(), review=review)
 
 
 AI_PROMPT = (
@@ -693,25 +724,48 @@ def clean_ai(text):
 
 # ───────────────────────────── notifications: only what is due today or late, one per item, cancelled when gone
 
-def notify_wanted(cands, limit=3, days=0):
-    """Items due `days` from now or sooner (0 = today and anything late)."""
-    return [c for c in sorted(cands, key=lambda c: -c["score"]) if c.get("days", 99) <= days and c["kind"] in ("bill", "event", "date")][:limit]
+def alert_at(c, lead_min=30):
+    """When to show an item's notification, epoch seconds: `lead_min` before a timed event; 09:00 on the day for a
+    date or a bill. None for an item with no due time."""
+    due = c.get("dueAt")
+    if not due:
+        return None
+    due_s = due / 1000.0
+    if c.get("kind") == "event":
+        return due_s - lead_min * 60
+    return datetime.fromtimestamp(due_s).replace(hour=9, minute=0, second=0, microsecond=0).timestamp()
+
+
+def notify_wanted(cands, limit=3, days=0, now=None, lead_min=30, horizon_h=24):
+    """Bills and dated items whose alert time is within `horizon_h` (scheduled on the phone for that time), or that
+    are due within `days` days or late. Never anything in To review (committed=False). Soonest alert first."""
+    now = now if now is not None else time.time()
+    out = []
+    for c in cands:
+        if c["kind"] not in ("bill", "event", "date") or c.get("committed") is False:
+            continue
+        a = alert_at(c, lead_min)
+        if (a is not None and a <= now + horizon_h * 3600) or c.get("days", 99) <= days:
+            out.append(c)
+    out.sort(key=lambda c: (alert_at(c, lead_min) or now, -c["score"]))
+    return out[:limit]
 
 
 def notify_text(c, with_url=False):
     lines = [c["text"]]
     if with_url and c.get("note_url"):
         lines.append("Open the note to update or finish it: " + c["note_url"])
-    lines.append("It leaves the brief and this notification once it is done.")
     return "\n".join(lines)
 
 
-def sync_notifications(db, client, cands, limit=3, days=0):
-    """Post a silent notification for each item due today or overdue, whose tap opens the note, and cancel the
-    ones whose item is done, dismissed or gone. Returns (posted, cancelled). If this Medha does not honour
-    `link` (older build, or the link was dropped) the address goes in the text instead."""
+def sync_notifications(db, client, cands, limit=3, days=0, now=None, lead_min=30):
+    """A notification for each bill and dated item, at its alert time (alert_at): Medha v0.28 holds it and shows it
+    then, with Done / Snooze buttons that come back to us. Overdue ones show now. Ones whose item is done,
+    dismissed or gone are cancelled. Returns (posted or scheduled, cancelled). If this Medha does not honour `link`
+    (older build, or the link was dropped) the address goes in the text instead."""
+    now = now if now is not None else time.time()
     state = json.loads(sms._get_setting(db, "medha_notif_state", "{}") or "{}")
-    want = {f"hg-{c['key']}": c for c in notify_wanted(cands, limit, days)}
+    want = {f"hg-{c['key']}": c for c in notify_wanted(cands, limit, days, now=now, lead_min=lead_min)}
     posted = cancelled = 0
     _forget_dropped(client, state, want)
     for nid in list(state):
@@ -725,10 +779,18 @@ def sync_notifications(db, client, cands, limit=3, days=0):
             cancelled += 1
     for nid, c in want.items():
         url = c.get("note_url") or ""
-        h = hashlib.sha1((c["title"] + notify_text(c) + url).encode()).hexdigest()[:10]
+        a = alert_at(c, lead_min)
+        at_ms = int(a * 1000) if a is not None and a > now + 60 else None      # past or imminent: show now
+        h = hashlib.sha1((c["title"] + notify_text(c) + url + str(at_ms or "")).encode()).hexdigest()[:10]
         if state.get(nid) == h:
             continue
-        r = client.notify(nid, c["title"], notify_text(c), link=url)
+        # Audible: this is the reminder itself, arriving at its time, not a background status line.
+        r = client.notify(nid, c["title"], notify_text(c), silent=False, link=url, at=at_ms,
+                          item_id=c.get("key"), due_at=c.get("dueAt"))
+        if isinstance(r, dict) and r.get("scheduled"):
+            state[nid] = h
+            posted += 1
+            continue
         if isinstance(r, dict) and r.get("posted") is False:
             sms._set_setting(db, "medha_notif_state", json.dumps(state)); db.commit()
             raise BriefError(200, "not_posted", str(r.get("reason") or "Medha could not show the notification (permission?)"))

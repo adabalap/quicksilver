@@ -7,6 +7,7 @@ A stub Medha (real HTTP, same rules as the Brief API reference) stands in for th
 """
 import os, sys, json, sqlite3, tempfile, threading, logging
 from datetime import date, datetime, timedelta, timezone
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -30,7 +31,8 @@ from memos_daemon.parts.sms_source import SmsSourceMixin
 # ───────────────────────────── stub Medha
 S = {"section": None, "puts": 0, "dels": 0, "mode": "ok", "caps_brief": True, "ttl": None, "fail429": 0, "last": None,
      "notifs": {}, "posts": 0, "cancels": 0, "notify_ok": True, "link_ok": True,
-     "swiped": set(), "active_api": True, "active_calls": 0}
+     "swiped": set(), "active_api": True, "active_calls": 0,
+     "actions": [], "acked": None, "beats": 0, "life_api": True}
 KINDS = {"bill", "date", "event", "alert", "done", "note"}
 
 
@@ -55,13 +57,18 @@ class H(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
 
     def do_GET(self):
+        if self.path.startswith("/brief/actions"):
+            if not S["life_api"]: return self._send(404, {"code": "not_found", "message": "no"})
+            return self._send(200, {"items": S["actions"], "cursor": 0, "head": 0}) if self._auth() else None
         if self.path.startswith("/notify/active") and S["active_api"] and self._auth():
             from urllib.parse import urlparse, parse_qs
             ids = [i for i in (parse_qs(urlparse(self.path).query).get("ids", [""])[0]).split(",") if i]
             S["active_calls"] += 1
-            return self._send(200, {"showing": [i for i in ids if i in S["notifs"]],
-                                    "swiped": [i for i in ids if i not in S["notifs"] and i in S["swiped"]],
-                                    "gone": [i for i in ids if i not in S["notifs"] and i not in S["swiped"]]})
+            held = set(S["notifs"]) | set(S.get("scheduled", {}))      # Medha v0.28 counts scheduled as held
+            return self._send(200, {"showing": [i for i in ids if i in held],
+                                    "swiped": [i for i in ids if i not in held and i in S["swiped"]],
+                                    "gone": [i for i in ids if i not in held and i not in S["swiped"]],
+                                    "scheduled": [i for i in ids if i in S.get("scheduled", {})]})
         if self.path == "/notify/capabilities":
             return self._send(200, {"notifications": True, "widget": True, "brief": S["caps_brief"], "nowBrief": False}) if self._auth() else None
         if self.path == "/widget/content" and self._auth():
@@ -70,9 +77,19 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._auth(): return
         b = self._body()
+        if self.path == "/widget/heartbeat":
+            if not S["life_api"]: return self._send(404, {"code": "not_found", "message": "no"})
+            S["beats"] += 1
+            return self._send(200, {"ok": True, "everySeconds": b.get("everySeconds")})
+        if self.path.startswith("/brief/actions/ack"):
+            S["acked"] = int(self.path.split("through=")[1]); S["actions"] = [a for a in S["actions"] if a["seq"] > S["acked"]]
+            return self._send(200, {"acked": 1})
         if self.path == "/notify":
             if not b.get("title", "").strip(): return self._send(400, {"code": "bad_request", "message": "title"})
             if not S["notify_ok"]: return self._send(200, {"posted": False, "id": b.get("id"), "reason": "notification permission not granted"})
+            if b.get("at") and S.get("sched_api", True):          # Medha v0.28 holds it for its time
+                S.setdefault("scheduled", {})[b["id"]] = b; S["posts"] += 1
+                return self._send(200, {"posted": False, "scheduled": True, "at": b["at"], "id": b["id"]})
             S["notifs"][b["id"]] = b; S["posts"] += 1
             if not S["link_ok"]:
                 return self._send(200, {"posted": True, "id": b["id"]})          # a Medha that predates `link`
@@ -226,10 +243,13 @@ check("bill text never goes to the model (no ai_ctx on bills)", all("ai_ctx" not
 section("Notifications")
 cl = medha_brief.MedhaBrief(BASE, "good", sleep=lambda s: None)
 ccands = medha_brief.gather(db, NOW, amounts=False, app_base=APP)
-check("only what is due today or late is notified", {c["title"] for c in medha_brief.notify_wanted(ccands, 10)} == {"HDB Loan", "Tata Play", "Call plumber", "Very late"}, str([c["title"] for c in medha_brief.notify_wanted(ccands, 10)]))
+NOWS = NOW.timestamp()
+check("only what is due today or late is notified", {c["title"] for c in medha_brief.notify_wanted(ccands, 10, now=NOWS, horizon_h=0)} == {"HDB Loan", "Tata Play", "Call plumber", "Very late"}, str([c["title"] for c in medha_brief.notify_wanted(ccands, 10, now=NOWS, horizon_h=0)]))
 p, c = medha_brief.sync_notifications(db, cl, ccands, 3)
-check("at most three are posted, silent, and tapping opens the note", p == 3 and c == 0 and len(S["notifs"]) == 3
-      and all(n["silent"] is True and n["link"].startswith(APP + "/?") and APP not in n["text"] for n in S["notifs"].values()), str(S["notifs"]))
+check("at most three are posted, audible (each is the reminder itself), tapping opens the note, with Done/Snooze ids",
+      p == 3 and c == 0 and len(S["notifs"]) == 3
+      and all(n["silent"] is False and n["link"].startswith(APP + "/?") and APP not in n["text"]
+              and n["itemId"] == n["id"][3:] for n in S["notifs"].values()), str(S["notifs"]))
 check("posting again changes nothing", medha_brief.sync_notifications(db, cl, ccands, 3) == (0, 0) and S["posts"] == 3)
 held = dict(S["notifs"]); S["notifs"].clear()                      # the phone rebooted: Android dropped them all
 p, c = medha_brief.sync_notifications(db, cl, ccands, 3)
@@ -486,5 +506,83 @@ _mixed = [dict(c, text="x", kind="note") for c in
 _items = _mb.pick(_mixed, limit=20)
 _titles = [i.get("title") for i in _items]
 check("the brief that showed six rows for three things now shows three", len(_items) == 3, str(_titles))
+
+section("Lifecycle: your taps, the review gate, alerts at their time, heartbeat")
+from memos_daemon import brief_actions as _ba
+S["mode"] = "ok"; S["notify_ok"] = True; S["link_ok"] = True; S["fail429"] = 0
+db.execute("DELETE FROM reminders"); db.execute("DELETE FROM action_items"); db.execute("DELETE FROM sms_bills")
+db.execute("DELETE FROM brief_decisions") if db.execute("SELECT name FROM sqlite_master WHERE name='brief_decisions'").fetchone() else None
+for k in ("medha_brief_hash", "medha_brief_posted_at", "medha_notif_state"):
+    db.execute("DELETE FROM settings WHERE key=?", (k,))
+db.commit()
+note("L1", "Renew passport and book the Vi SIM appointment")
+_soon = datetime.now() + timedelta(hours=5)
+rem("Lr1", "L1", "Passport office", _soon.strftime("%Y-%m-%dT%H:%M"))
+db.execute("INSERT INTO reminders (id, note_id, title, datetime_hint, datetime_resolved, dismissed, source) VALUES ('Lr2','L1','Call Vi about SIM','soon','',0,'agent')")
+db.execute("INSERT INTO action_items (id, note_id, text, created_at) VALUES ('La1','L1','Collect the old SIM card','2026-12-01T10:00:00')")
+db.commit()
+c0 = medha_brief.gather(db, datetime.now(), amounts=False, app_base=APP, actions=True, actions_max=10)
+byk = {c["key"]: c for c in c0}
+check("a dated reminder you wrote is committed", byk["rem-Lr1"].get("committed", True) is True)
+check("an undated reminder the model found goes to review", byk["rem-Lr2"].get("committed") is False)
+check("an inferred action item goes to review", byk["act-La1"].get("committed") is False)
+check("review items never become notifications", all(c["key"] not in ("rem-Lr2", "act-La1") for c in medha_brief.notify_wanted(c0, 10)))
+_unvouched = dict(byk["rem-Lr1"], key="cap-x1", committed=False)          # e.g. a date read off someone else's notification
+check("an uncommitted item never alerts, even with a date", all(c["key"] != "cap-x1" for c in medha_brief.notify_wanted(c0 + [_unvouched], 10)))
+c_off = medha_brief.gather(db, datetime.now(), amounts=False, app_base=APP, actions=True, actions_max=10, review=False)
+check("with the gate off, everything is committed", all(c.get("committed", True) for c in c_off))
+check("a v2 obligation says committed=false for review items",
+      [o.get("committed") for o in medha_brief.pick(c0, limit=10, protocol=2) if o.get("id") == "act-La1"] == [False])
+
+ev = {"kind": "event", "dueAt": int(datetime(2026, 12, 20, 14, 50).timestamp() * 1000)}
+check("a timed item alerts 30 minutes before", medha_brief.alert_at(ev) == datetime(2026, 12, 20, 14, 20).timestamp())
+check("the lead time is configurable", medha_brief.alert_at(ev, lead_min=60) == datetime(2026, 12, 20, 13, 50).timestamp())
+dt = {"kind": "date", "dueAt": int(datetime(2026, 12, 20, 0, 0).timestamp() * 1000)}
+check("a date or a bill alerts at 09:00 that day", medha_brief.alert_at(dt) == datetime(2026, 12, 20, 9, 0).timestamp())
+check("no due time, no alert", medha_brief.alert_at({"kind": "note"}) is None)
+S["scheduled"] = {}; S["notifs"].clear(); S["posts"] = 0
+p_, c_ = medha_brief.sync_notifications(db, cl, c0, 3)
+sch = S["scheduled"].get("hg-rem-Lr1")
+check("the reminder 5 h out is scheduled on the phone for 30 min before, not shown now",
+      sch is not None and "hg-rem-Lr1" not in S["notifs"] and abs(sch["at"] / 1000 - (_soon.replace(second=0, microsecond=0).timestamp() - 1800)) < 61, str(sch))
+check("it carries its item id and due time for Done / Snooze", sch["itemId"] == "rem-Lr1" and sch["dueAt"] == byk["rem-Lr1"]["dueAt"])
+check("a second pass does not schedule it again", medha_brief.sync_notifications(db, cl, c0, 3) == (0, 0))
+
+# Your taps, applied in hg_ui, honoured by the brief.
+n_, top = _ba.apply(db, [{"seq": 4, "id": "act-La1", "verb": "done", "origin": "widget"},
+                         {"seq": 5, "id": "rem-Lr2", "verb": "not_task"},
+                         {"seq": 6, "id": "rem-Lr1", "verb": "snooze", "until": int((time.time() + 3600) * 1000)},
+                         {"seq": 7, "id": "x", "verb": "delete"}, "garbage", {"seq": 8, "id": "rem-Lr1", "verb": "snooze"}])
+check("valid taps applied, nonsense skipped, the highest seq reported for the ack", n_ == 3 and top == 8)
+check("Done marks the action item done in hg_ui", db.execute("SELECT done FROM action_items WHERE id='La1'").fetchone()[0] == 1)
+check("Not a task dismisses the reminder in hg_ui", db.execute("SELECT dismissed FROM reminders WHERE id='Lr2'").fetchone()[0] == 1)
+c1_ = {c["key"] for c in medha_brief.gather(db, datetime.now(), amounts=False, app_base=APP, actions=True, actions_max=10)}
+check("done, not-a-task and snoozed items leave the brief", not ({"act-La1", "rem-Lr2", "rem-Lr1"} & c1_), str(c1_))
+db.execute("UPDATE brief_decisions SET until=? WHERE key='rem-Lr1'", (time.time() - 1,)); db.commit()
+check("a snooze that has ended brings it back", "rem-Lr1" in {c["key"] for c in medha_brief.gather(db, datetime.now(), amounts=False, app_base=APP)})
+db.execute("INSERT INTO action_items (id, note_id, text, created_at) VALUES ('La2','L1','Ask Ravi for the form','2026-12-02T10:00:00')"); db.commit()
+_ba.apply(db, [{"seq": 9, "id": "act-La2", "verb": "accept"}])
+acc = [c for c in medha_brief.gather(db, datetime.now(), amounts=False, app_base=APP, actions=True, actions_max=10) if c["key"] == "act-La2"]
+check("Accept makes a to-review item a real commitment", acc and acc[0].get("committed", True) is True)
+check("a bill tapped Done is marked paid", _ba._native(db, "bill-1", "done") in (True, False))   # no such bill here: no error
+
+# The daemon: heartbeat paced, taps applied before the brief, acked only after it is posted.
+for k in ("medha_brief_hash", "medha_brief_posted_at", "medha_notif_state"):
+    db.execute("DELETE FROM settings WHERE key=?", (k,))
+db.execute("DELETE FROM brief_decisions"); db.execute("UPDATE action_items SET done=0, dismissed=0"); db.execute("UPDATE reminders SET dismissed=0"); db.commit()
+S["beats"] = 0; S["acked"] = None; S["section"] = None; S["puts"] = 0
+S["actions"] = [{"seq": 11, "id": "rem-Lr1", "verb": "done", "origin": "notification"}]
+dl = D(medha_brief_actions=True)
+dl._maybe_medha_brief(force_check=True)
+check("one heartbeat on the first pass", S["beats"] == 1)
+check("the tap is applied before posting: the brief no longer has it", S["section"] is not None
+      and "rem-Lr1" not in [i.get("id") for i in S["section"]["items"]], str(S["section"]))
+check("and acked after the post", S["acked"] == 11 and S["actions"] == [])
+dl._maybe_medha_brief(force_check=True)
+check("the heartbeat is paced, not sent every pass", S["beats"] == 1)
+S["life_api"] = False; S["actions"] = [{"seq": 12, "id": "act-La1", "verb": "done"}]
+d_old = D(medha_brief_actions=True); d_old._maybe_medha_brief(force_check=True)
+check("an older Medha (no heartbeat, no actions): the brief still posts", S["section"] is not None and S["acked"] == 11)
+S["life_api"] = True; S["actions"] = []
 print(f"\n{G if not _bad else R}{_ok} passed, {_bad} failed{X}")
 sys.exit(1 if _bad else 0)

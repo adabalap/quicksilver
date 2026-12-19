@@ -8,6 +8,7 @@ from ..logging_setup import log
 from ..engine import _cfg_bool
 from .. import sms
 from .. import medha_brief as mb
+from .. import brief_actions as ba
 from .. import captures as cap
 
 
@@ -54,6 +55,9 @@ class BriefSourceMixin:
             return
         db = self.memos._db()
         sms.ensure(db)
+        self._brief_heartbeat(client, now)
+        # Your taps first, so this pass's brief already reflects them; acked only after it is posted.
+        acted_top = self._brief_take_actions(client, db)
         src = self._brief_sources()
         posted_before = bool(sms._get_setting(db, "medha_brief_hash", "") or sms._get_setting(db, "medha_notif_state", "{}") not in ("", "{}"))
         if not any(src.values()) and not posted_before:
@@ -63,7 +67,8 @@ class BriefSourceMixin:
                           pay_links=_cfg_bool(self.cfg.get("medha_brief_pay_links"), False), app_base=base,
                           rem_back=int(self.cfg.get("medha_brief_reminder_back_days", 7)),
                           rem_ahead=int(self.cfg.get("medha_brief_reminder_ahead_days", 14)),
-                          actions_max=int(self.cfg.get("medha_brief_actions_max", 25)), **src) \
+                          actions_max=int(self.cfg.get("medha_brief_actions_max", 25)),
+                          review=_cfg_bool(self.cfg.get("medha_brief_review"), True), **src) \
             if any(src.values()) else []
         # What the notification stream says about what we already know. Never
         # adds a row -- only annotates one that was going to be posted anyway,
@@ -113,6 +118,8 @@ class BriefSourceMixin:
                                protocol=protocol)
             if did in ("posted", "cleared"):
                 log.info(f"  📋 Medha brief {did}: {len(items)} item(s)")
+            if acted_top is not None:
+                client.actions_ack(acted_top)
             self._brief_retry_at = 0
         except mb.BriefError as e:
             self._brief_fail(e, "brief")
@@ -127,7 +134,8 @@ class BriefSourceMixin:
                     mb.clear_notifications(db, client)
                 else:
                     p, c = mb.sync_notifications(db, client, cands, int(self.cfg.get("medha_brief_notify_max", 3)),
-                                                int(self.cfg.get("medha_brief_notify_days", 0)))
+                                                int(self.cfg.get("medha_brief_notify_days", 0)),
+                                                lead_min=int(self.cfg.get("medha_notify_lead_min", 30)))
                     if p or c:
                         log.info(f"  🔔 Medha notifications: {p} posted, {c} cancelled")
             except mb.BriefError as e:
@@ -135,6 +143,45 @@ class BriefSourceMixin:
             except Exception as e:
                 log.debug(f"  🔔 Medha notifications skipped: {e}")
         self._brief_ai_kick(cands, ai)
+
+    def _brief_heartbeat(self, client, now):
+        """Tell Medha we are alive every medha_heartbeat_minutes (10). If we stop, the brief shows as stale rather
+        than "all clear" -- the failure that hid a due bill while the daemon was down. Older Medha: quietly off."""
+        every = max(60, int(float(self.cfg.get("medha_heartbeat_minutes", 10)) * 60))
+        if now < getattr(self, "_brief_beat_at", 0):
+            return
+        try:
+            client.heartbeat(every)
+            self._brief_beat_at = now + every
+        except mb.BriefError as e:
+            self._brief_beat_at = now + (3600 if e.status == 404 else 120)
+        except Exception:                      # never let the heartbeat cost the brief
+            self._brief_beat_at = now + 120
+
+    def _brief_take_actions(self, client, db):
+        """Done / Snooze / Not a task / Accept from the phone, applied in hg_ui. Returns the highest seq to ack
+        once the new brief is posted, or None. Older Medha (404): asked again in an hour."""
+        if time.time() < getattr(self, "_brief_actions_off", 0):
+            return None
+        try:
+            r = client.actions(0)
+        except mb.BriefError as e:
+            if e.status == 404:
+                self._brief_actions_off = time.time() + 3600
+            return None
+        except Exception:                      # never let collecting taps cost the brief
+            return None
+        rows = r.get("items") if isinstance(r, dict) else None
+        if not rows:
+            return None
+        try:
+            n, top = ba.apply(db, rows)
+        except Exception as e:
+            log.warning(f"  ✅ could not apply actions from the phone: {e}")
+            return None
+        if n:
+            log.info(f"  ✅ {n} action(s) from the phone applied")
+        return top
 
     def _brief_fail(self, e, what):
         now = time.time()

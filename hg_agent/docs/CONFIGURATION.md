@@ -92,6 +92,9 @@ the database and take effect at once.
 | `medha_brief_notify` | `true` | Post a silent phone notification, with a link that opens the note or bill, for what is due today or late. It is cancelled automatically when the item is done. | `true` |
 | `medha_brief_notify_max` | `3` | Most notifications at once. | `3` |
 | `medha_brief_notify_days` | `0` | How far ahead notifications reach. 0 is due today or late, 1 adds tomorrow, and so on. | `0`; `1` to be told the day before |
+| `medha_notify_lead_min` | `30` | With Medha v0.28 or later, a timed item's notification is scheduled on the phone for this many minutes before it; dates and bills at 09:00 on the day. Each has Done and Snooze buttons. | `30`; `60` for more warning |
+| `medha_heartbeat_minutes` | `10` | How often the agent tells Medha it is alive. Silent for three times this, and the widget shows the brief as stale instead of all clear. | `10` |
+| `medha_brief_review` | `true` | Undated tasks the model found in a note wait under To review in the brief (Accept / Not a task) and never reach the widget or a notification until you accept them. Bills, dated reminders and anything you wrote yourself are not gated. | `true`; `false` to send everything straight through |
 | `medha_brief_ai` | `true` | Let the model write one useful line per item from its note, in the background and only when the phone is cool. Off, lines are plain facts like the due date. | `true` |
 | `medha_brief_ai_top` | `3` | How many of the top items get a model-written line. | `3` |
 | `medha_brief_ai_tokens` | `48` | Output limit for each of those lines (about 110 characters fit in 48). | `48` |

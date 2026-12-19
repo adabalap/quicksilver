@@ -1,4 +1,4 @@
-import sys, json, argparse
+import sys, json, argparse, time
 from pathlib import Path
 
 from .logging_setup import log, setup_logging
@@ -89,16 +89,20 @@ def cmd_brief_check(args, cfg):
                       rem_back=int(cfg.get("medha_brief_reminder_back_days", 7)), rem_ahead=int(cfg.get("medha_brief_reminder_ahead_days", 14)),
                       actions_max=int(cfg.get("medha_brief_actions_max", 25)), bills=bool(cfg.get("medha_brief_bills", True)),
                       manual_bills_only=not sms_on, reminders=bool(cfg.get("medha_brief_reminders", True)),
-                      followups=bool(cfg.get("medha_brief_followups", True)), actions=bool(cfg.get("medha_brief_actions", True)))
+                      followups=bool(cfg.get("medha_brief_followups", True)), actions=bool(cfg.get("medha_brief_actions", True)),
+                      review=bool(cfg.get("medha_brief_review", True)))
     items = mb.pick(cands, {}, limit=max(3, int(cfg.get("medha_brief_max_items", 50))), app_base=(cfg.get("medha_brief_link") or "").strip())
     days_lim = int(cfg.get("medha_brief_notify_days", 0)); notif_max = int(cfg.get("medha_brief_notify_max", 3))
-    wanted = {c["key"] for c in mb.notify_wanted(cands, notif_max, days_lim)}
+    wanted = {c["key"] for c in mb.notify_wanted(cands, notif_max, days_lim, lead_min=int(cfg.get("medha_notify_lead_min", 30)))}
     print(f"── candidates ({len(cands)}; the brief shows the top {len(items)}) ──")
     if not cands:
         print("Nothing needs you right now: no open bills, dated reminders in range, stalled tasks or open actions.")
     for c in sorted(cands, key=lambda c: -c["score"]):
+        at = mb.alert_at(c, int(cfg.get("medha_notify_lead_min", 30)))
         if c["key"] in wanted:
-            why = "NOTIFIES"
+            why = "NOTIFIES" + (f" at {datetime.fromtimestamp(at):%a %H:%M}" if at and at > time.time() + 60 else " now")
+        elif c.get("committed") is False:
+            why = "TO REVIEW: the model found it with no date; Accept it on the phone to make it a commitment"
         elif c["kind"] not in ("bill", "event", "date"):
             why = f"no notification: a '{c['kind']}' item (only bills and dated items notify)"
         elif c.get("days", 99) > days_lim:
@@ -106,6 +110,13 @@ def cmd_brief_check(args, cfg):
         else:
             why = f"no notification: over the limit of {notif_max}"
         print(f"  [{c['kind']}] {c['title'][:50]:50} days={c.get('days','-')}  score={c['score']}  → {why}")
+    if client:
+        try:
+            waiting = (client.actions(0) or {}).get("items") or []
+            print(f"── your taps on the phone ──\n{len(waiting)} waiting to be applied"
+                  + ("  <- the daemon applies them on its next pass; if this stays above 0, is it running?" if waiting else ""))
+        except mb.BriefError as e:
+            print("── your taps on the phone ──\n" + ("needs Medha v0.28" if e.status == 404 else f"couldn't ask: {e.status} {e}"))
     st = json.loads(sms._get_setting(db, "medha_notif_state", "{}") or "{}")
     print(f"── already posted ──\nnotifications held: {len(st)}   last brief hash: {(sms._get_setting(db, 'medha_brief_hash', '') or '(never posted)')[:12]}")
     if st and client:
