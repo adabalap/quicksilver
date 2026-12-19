@@ -292,7 +292,7 @@ S["link_ok"] = True; medha_brief.clear_notifications(db, cl)
 rw = {c["title"] for c in medha_brief.reminder_candidates(db, NOW, APP)}
 check("the default window reaches a week back and two weeks ahead", {"Far away", "Very late"} <= rw, str(sorted(rw)))
 db.execute("INSERT INTO notes (id, body) VALUES ('na', 'Plan the trip')") if not db.execute("SELECT 1 FROM notes WHERE id='na'").fetchone() else None
-db.execute("CREATE TABLE IF NOT EXISTS action_items (id TEXT PRIMARY KEY, note_id TEXT, text TEXT, done INTEGER DEFAULT 0, dismissed INTEGER DEFAULT 0, created_at TEXT DEFAULT '2026-11-01T00:00:00')")
+db.execute("CREATE TABLE IF NOT EXISTS action_items (id TEXT PRIMARY KEY, note_id TEXT, text TEXT, done INTEGER DEFAULT 0, dismissed INTEGER DEFAULT 0, created_at TEXT DEFAULT '2026-11-01T00:00:00', blocked_by TEXT NOT NULL DEFAULT '')")
 db.execute("INSERT OR REPLACE INTO action_items (id, note_id, text, created_at) VALUES ('a1','na','Book train tickets','2026-11-01T10:00:00')")
 db.execute("INSERT OR REPLACE INTO action_items (id, note_id, text, done) VALUES ('a2','na','Already done',1)")
 db.execute("INSERT OR REPLACE INTO action_items (id, note_id, text, dismissed) VALUES ('a3','na','Not a task',1)")
@@ -564,6 +564,9 @@ db.execute("INSERT INTO action_items (id, note_id, text, created_at) VALUES ('La
 _ba.apply(db, [{"seq": 9, "id": "act-La2", "verb": "accept"}])
 acc = [c for c in medha_brief.gather(db, datetime.now(), amounts=False, app_base=APP, actions=True, actions_max=10) if c["key"] == "act-La2"]
 check("Accept makes a to-review item a real commitment", acc and acc[0].get("committed", True) is True)
+db.execute("UPDATE action_items SET blocked_by='Ravi' WHERE id='La2'"); db.commit()
+wo = [o for o in medha_brief.pick(medha_brief.gather(db, datetime.now(), amounts=False, app_base=APP, actions=True, actions_max=10), limit=10, protocol=2) if o.get("id") == "act-La2"]
+check("who a task waits on goes to Medha as waitingOn", wo and wo[0].get("waitingOn") == "Ravi", str(wo))
 check("a bill tapped Done is marked paid", _ba._native(db, "bill-1", "done") in (True, False))   # no such bill here: no error
 
 # The daemon: heartbeat paced, taps applied before the brief, acked only after it is posted.

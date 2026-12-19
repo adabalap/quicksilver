@@ -445,7 +445,7 @@ def action_candidates(db, now, app_base="", limit=2):
     out = []
     try:
         rows = db.execute(
-            "SELECT a.id, a.note_id, a.text, a.created_at, n.body FROM action_items a JOIN notes n ON n.id=a.note_id "
+            "SELECT a.id, a.note_id, a.text, a.created_at, n.body, a.blocked_by FROM action_items a JOIN notes n ON n.id=a.note_id "
             "WHERE a.done=0 AND COALESCE(a.dismissed,0)=0 AND n.archived=0 AND n.hidden=0 "
             "ORDER BY a.created_at LIMIT ?", (int(limit),)).fetchall()
     except Exception:
@@ -461,7 +461,9 @@ def action_candidates(db, now, app_base="", limit=2):
                     "text": _clip(_also(_note_title(db, r["note_id"], r["body"]), atitle), MAX_TEXT),
                     "since": _iso_ms(r["created_at"]),
                     "link": url, "note_url": url, "note_id": r["note_id"], "score": 150 + min(age, 30),
-                    "ai_ctx": (r["body"] or "")[:600], "days": 0, "inferred": True})
+                    "ai_ctx": (r["body"] or "")[:600], "days": 0, "inferred": True,
+                    # Medha v0.28 groups these under "Waiting on others".
+                    "waiting_on": _clip((r["blocked_by"] or "").strip(), 60)})
     return out
 
 
@@ -668,6 +670,8 @@ def _obligation(c):
     # that put four emails on the agenda in the first place.
     if not c.get("committed", True):
         o["committed"] = False
+    if c.get("waiting_on"):
+        o["waitingOn"] = c["waiting_on"]
     # Medha v0.23.0: when the obligation began, for the age on undated rows.
     # Older Medhas ignore the unknown key, which leaves them as they were.
     if isinstance(c.get("since"), int) and not isinstance(c.get("since"), bool) and c["since"] > 0:
