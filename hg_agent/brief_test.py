@@ -29,7 +29,8 @@ from memos_daemon.parts.sms_source import SmsSourceMixin
 
 # ───────────────────────────── stub Medha
 S = {"section": None, "puts": 0, "dels": 0, "mode": "ok", "caps_brief": True, "ttl": None, "fail429": 0, "last": None,
-     "notifs": {}, "posts": 0, "cancels": 0, "notify_ok": True, "link_ok": True}
+     "notifs": {}, "posts": 0, "cancels": 0, "notify_ok": True, "link_ok": True,
+     "swiped": set(), "active_api": True, "active_calls": 0}
 KINDS = {"bill", "date", "event", "alert", "done", "note"}
 
 
@@ -54,6 +55,13 @@ class H(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
 
     def do_GET(self):
+        if self.path.startswith("/notify/active") and S["active_api"] and self._auth():
+            from urllib.parse import urlparse, parse_qs
+            ids = [i for i in (parse_qs(urlparse(self.path).query).get("ids", [""])[0]).split(",") if i]
+            S["active_calls"] += 1
+            return self._send(200, {"showing": [i for i in ids if i in S["notifs"]],
+                                    "swiped": [i for i in ids if i not in S["notifs"] and i in S["swiped"]],
+                                    "gone": [i for i in ids if i not in S["notifs"] and i not in S["swiped"]]})
         if self.path == "/notify/capabilities":
             return self._send(200, {"notifications": True, "widget": True, "brief": S["caps_brief"], "nowBrief": False}) if self._auth() else None
         if self.path == "/widget/content" and self._auth():
@@ -223,6 +231,21 @@ p, c = medha_brief.sync_notifications(db, cl, ccands, 3)
 check("at most three are posted, silent, and tapping opens the note", p == 3 and c == 0 and len(S["notifs"]) == 3
       and all(n["silent"] is True and n["link"].startswith(APP + "/?") and APP not in n["text"] for n in S["notifs"].values()), str(S["notifs"]))
 check("posting again changes nothing", medha_brief.sync_notifications(db, cl, ccands, 3) == (0, 0) and S["posts"] == 3)
+held = dict(S["notifs"]); S["notifs"].clear()                      # the phone rebooted: Android dropped them all
+p, c = medha_brief.sync_notifications(db, cl, ccands, 3)
+check("dropped by Android (reboot, update): posted again", p == 3 and set(S["notifs"]) == set(held), f"{p} {list(S['notifs'])}")
+sw = next(iter(S["notifs"])); S["notifs"].pop(sw); S["swiped"].add(sw)
+p, c = medha_brief.sync_notifications(db, cl, ccands, 3)
+check("swiped away by the user: not brought back", p == 0 and sw not in S["notifs"], f"{p}")
+S["active_api"] = False; S["notifs"].clear(); S["swiped"].clear()
+p, c = medha_brief.sync_notifications(db, cl, ccands, 3)
+check("an older Medha with no /notify/active: old behaviour, no burst of re-posts", p == 0 and c == 0)
+S["active_api"] = True
+p, c = medha_brief.sync_notifications(db, cl, ccands, 3)
+check("and once it can answer, the dropped ones come back", p == 3, f"{p}")
+calls = S["active_calls"]; medha_brief.sync_notifications(db, cl, [], 3)
+check("nothing wanted: Medha is not asked", S["active_calls"] == calls)
+medha_brief.sync_notifications(db, cl, ccands, 3)                 # back to three showing for what follows
 first = next(iter(S["notifs"]))
 db.execute("UPDATE sms_bills SET status='paid', body='' WHERE merchant='HDB Loan'"); db.commit()
 ccands = medha_brief.gather(db, NOW, amounts=False, app_base=APP)

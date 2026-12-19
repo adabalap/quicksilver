@@ -107,6 +107,13 @@ def cmd_brief_check(args, cfg):
         print(f"  [{c['kind']}] {c['title'][:50]:50} days={c.get('days','-')}  score={c['score']}  → {why}")
     st = json.loads(sms._get_setting(db, "medha_notif_state", "{}") or "{}")
     print(f"── already posted ──\nnotifications held: {len(st)}   last brief hash: {(sms._get_setting(db, 'medha_brief_hash', '') or '(never posted)')[:12]}")
+    if st and client:
+        try:
+            r = client.notify_active(list(st))
+            print(f"on the phone now: {len(r.get('showing') or [])} showing, {len(r.get('swiped') or [])} swiped away by you, "
+                  f"{len(r.get('gone') or [])} dropped by Android (the daemon posts these again on its next brief pass)")
+        except mb.BriefError as e:
+            print("Medha can't say what is showing" + (" (needs Medha v0.26.1)" if e.status == 404 else f": {e.status} {e}"))
     if args.test and client:
         print("── test ──")
         try:

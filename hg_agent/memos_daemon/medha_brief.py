@@ -94,6 +94,11 @@ class MedhaBrief:
     def notify_cancel(self, nid):
         return self._call("DELETE", "/notify/" + urllib.request.quote(str(nid), safe=""))
 
+    def notify_active(self, nids):
+        """Medha v0.26.1: {showing, swiped, gone} for these ids. 404 on older builds."""
+        q = ",".join(urllib.request.quote(str(n), safe="") for n in nids)
+        return self._call("GET", "/notify/active?ids=" + q)
+
     def capabilities(self):
         return self._call("GET", "/notify/capabilities")
 
@@ -707,6 +712,7 @@ def sync_notifications(db, client, cands, limit=3, days=0):
     state = json.loads(sms._get_setting(db, "medha_notif_state", "{}") or "{}")
     want = {f"hg-{c['key']}": c for c in notify_wanted(cands, limit, days)}
     posted = cancelled = 0
+    _forget_dropped(client, state, want)
     for nid in list(state):
         if nid not in want:
             try:
@@ -732,6 +738,27 @@ def sync_notifications(db, client, cands, limit=3, days=0):
     sms._set_setting(db, "medha_notif_state", json.dumps(state))
     db.commit()
     return posted, cancelled
+
+
+def _forget_dropped(client, state, want):
+    """Android drops notifications behind our back (reboot, force-stop, an app update) and nothing tells us, so the
+    state above kept saying "posted" and a bill due today never came back. Ask Medha which of the ones we think are
+    up are really showing: forget the ones it says are gone, so they are posted again. Ones the user SWIPED stay
+    remembered, so a swipe is respected until the item itself changes. An older Medha (no /notify/active) or any
+    error leaves the state as it was: the old behaviour, never a burst of duplicates."""
+    held = [nid for nid in want if nid in state]
+    if not held:
+        return
+    try:
+        r = client.notify_active(held)
+    except BriefError:
+        return
+    gone = r.get("gone") if isinstance(r, dict) else None
+    if not isinstance(gone, list):
+        return
+    for nid in gone:
+        if nid in held:
+            state.pop(nid, None)
 
 
 def clear_notifications(db, client):
