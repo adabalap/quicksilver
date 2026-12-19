@@ -365,6 +365,7 @@ class MedhaEmbedder:
         self._dim = 0
         self._next_probe = 0.0
         self.why = ""            # why it is not available, in words, for the log and the app
+        self.on_miss = "search is keyword-only until it is back"
         self.profile = profile_for("medha:", self._overrides)
 
     @property
@@ -400,7 +401,9 @@ class MedhaEmbedder:
             self.why = ("Medha has no embedding model loaded" if code == 501 else
                         "Medha rejected the token (set medha_token)" if code in (401, 403) else
                         f"Medha is not reachable ({e})")
-            log.info(f"  embeddings: {self.why}; search is keyword-only until it is back")
+            # In "auto" mode make_embedder falls back to the built-in model, so it
+            # blanks this note and says what happens instead.
+            log.info(f"  embeddings: {self.why}" + (f"; {self.on_miss}" if self.on_miss else ""))
 
     def available(self) -> bool:
         if getattr(self, "_disabled", ""):
@@ -460,11 +463,16 @@ def make_embedder(cfg: dict, overrides: dict | None = None):
         return local()
     m = MedhaEmbedder(cfg.get("medha_url", ""), cfg.get("medha_token", ""),
                       timeout=float(cfg.get("embed_medha_timeout_s", 20)), overrides=overrides)
+    if provider != "medha":
+        m.on_miss = ""
     if provider == "medha" or m.available():
         return m
     if _index_model(cfg.get("db_path", "")).startswith("medha:"):
-        log.info("  embeddings: the index was built with Medha; waiting for it rather than switching models")
+        log.info("  embeddings: the index was built with Medha; waiting for it rather than switching models"
+                 " (keyword search until it is back)")
         return m
+    if m.why:
+        log.info("  embeddings: using the built-in model instead (Medha's chat model stays as it is)")
     return local()
 
 

@@ -112,5 +112,23 @@ r = json.loads(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:
 check("the app's search gets Medha's query vector, labelled with Medha's model",
       r["model"] == "medha:embeddinggemma-300m" and len(r["embedding"]) == 768 and SEEN[-1]["type"] == "query", str({k: r[k] for k in ("model", "dim")}))
 
+# The start-up log must not say "keyword-only" when auto mode falls back to the
+# built-in model (that line misled a reader whose semantic search was working).
+import io as _io, logging as _lg, http.server as _hs, threading as _th
+class _N(_hs.BaseHTTPRequestHandler):
+    def do_POST(s): s.send_response(501); s.end_headers()
+    def log_message(s, *a): pass
+_srv = _hs.HTTPServer(("127.0.0.1", 0), _N); _th.Thread(target=_srv.serve_forever, daemon=True).start()
+_u = f"http://127.0.0.1:{_srv.server_port}"
+_lg.disable(_lg.NOTSET); _buf = _io.StringIO(); _h = _lg.StreamHandler(_buf); E.log.addHandler(_h); E.log.setLevel(_lg.INFO)
+_e = E.make_embedder({"medha_url": _u, "embed_provider": "auto", "embed_model": "", "db_path": ""})
+_auto = _buf.getvalue(); _buf.truncate(0); _buf.seek(0)
+E.make_embedder({"medha_url": _u, "embed_provider": "medha"}).available()
+_med = _buf.getvalue(); E.log.removeHandler(_h); _srv.shutdown(); _lg.disable(_lg.CRITICAL)
+check("auto, Medha without an embedding model: the log says the built-in model takes over, not keyword-only",
+      "keyword-only" not in _auto and "built-in model instead" in _auto and isinstance(_e, E.Embedder), _auto)
+check("medha-only, same Medha: the log still says search is keyword-only until it is back",
+      "keyword-only until it is back" in _med, _med)
+
 print(f"\n{G if not _bad else R}{_ok} passed, {_bad} failed{X}")
 sys.exit(1 if _bad else 0)
