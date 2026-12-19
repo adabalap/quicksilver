@@ -142,7 +142,9 @@ class BriefSourceMixin:
         if e.status == 403:
             log.warning("  📋 Medha refused the brief: this token's client needs the 'notify' capability")
         elif e.status == 401:
-            log.warning("  📋 Medha does not know this token (medha_token); check Copy API token")
+            # Almost always "Medha was reinstalled": an uninstall wipes its client tokens.
+            log.warning("  📋 Medha does not know medha_token (was Medha reinstalled?). Fix: Medha > Settings > "
+                        "Copy API token, paste it as medha_token in ~/.quicksilver/config.quicksilver.json, restart hg_agent")
         elif e.code == "not_posted":
             log.warning(f"  🔔 Medha did not show the notification: {e}")
         else:
