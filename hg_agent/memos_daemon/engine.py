@@ -73,6 +73,24 @@ except ImportError:
 
 _SCHEMA_WORDS = {"task", "text", "category", "work", "personal", "blocked_by", ""}
 
+def _json_unescape(raw: str) -> str:
+    """The text of a JSON string literal's body ("a\\nb" -> a newline b).
+
+    Was raw.encode().decode("unicode_escape"), which reads the UTF-8 bytes as
+    Latin-1: every Telugu (or any non-Latin) title rescued from a broken model
+    reply came out as "à°¤à±…" and was stored that way. Parsing it as JSON
+    keeps the text and still turns escapes like \\n, \\" and \\u0c24 back into
+    characters."""
+    try:
+        return json.loads('"' + raw + '"', strict=False)
+    except ValueError:
+        # A cut-off escape at the very end (the reply was truncated): drop it.
+        try:
+            return json.loads('"' + re.sub(r"\\(u[0-9a-fA-F]{0,3})?$", "", raw) + '"', strict=False)
+        except ValueError:
+            return raw.replace('\\"', '"').replace("\\n", "\n").replace("\\\\", "\\")
+
+
 class GemmaEngine:
     def __init__(self, model_path, cfg: dict | None = None):
         self._cfg = cfg or {}
@@ -791,7 +809,7 @@ class GemmaEngine:
         for key in ("title", "summary", "polished", "priority"):
             m = re.search(rf'"{key}"\s*:\s*"((?:[^"\\]|\\.)*)"', text)
             if m and m.group(1).strip():
-                salvaged[key] = m.group(1).encode().decode("unicode_escape", "ignore")
+                salvaged[key] = _json_unescape(m.group(1))
         # Array fields: "tags": ["a", "b"  (may be unterminated — grab the items
         # that fully appear before the truncation).
         for key in ("tags", "action_items"):
@@ -799,7 +817,7 @@ class GemmaEngine:
             if m:
                 body = m.group(1)
                 if key == "action_items" and re.search(r'"(?:task|text)"\s*:', body):
-                    items = [x.encode().decode("unicode_escape", "ignore") for x in
+                    items = [_json_unescape(x) for x in
                              re.findall(r'"(?:task|text)"\s*:\s*"((?:[^"\\]|\\.)*)"', body)]
                 else:
                     items = [x for x in re.findall(r'"((?:[^"\\]|\\.)*)"', body) if key != "action_items" or x.strip().lower() not in _SCHEMA_WORDS]

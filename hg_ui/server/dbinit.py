@@ -427,4 +427,8 @@ def init_db():
             _init_fts(db)
             try: _migrate_highlights(db)
             except Exception as e: log.warning(f"highlight migration skipped: {e}")
+            try:                          # garbled Telugu titles from an old agent fallback (server/textfix.py)
+                from .textfix import repair as _repair_text
+                _repair_text(db)
+            except Exception as e: log.warning(f"text repair skipped: {e}")
             log.info(f"Database initialised at {DB_PATH}")
