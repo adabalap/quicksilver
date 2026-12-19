@@ -1,2 +1,14 @@
-flask>=3.0.0
-waitress>=3.0
+# hg_ui — Python packages.  Install:  pip install -r requirements.txt
+#
+# REQUIRED: the app will not start without these.
+flask>=3.0.0              # the web app (brings werkzeug, which hg_ui also imports)
+waitress>=3.0             # the server it runs under
+
+# RECOMMENDED: the app starts without them, but does less.
+pillow>=10.0              # thumbnails for photos on note cards (else ffmpeg, else none)
+numpy>=1.24               # fast search ranking over many notes (falls back to pure Python)
+setproctitle>=1.3         # shows "hg_ui" in ps/top instead of "python3"
+#
+# On Termux, numpy and pillow install far faster from Termux's own packages:
+#   pkg install python-numpy python-pillow
+# then pip skips them as already satisfied.

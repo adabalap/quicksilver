@@ -30,7 +30,7 @@ Everything runs on the phone. No note, message or photo is sent to any cloud ser
 ## Quick start (Termux, Fedora proot guest)
 
 ```bash
-pip install setproctitle onnxruntime tokenizers      # optional extras; see "Embeddings without PyTorch"
+pip install -r requirements.txt   # requests is required; the rest are recommended (see the file)
 ./bin/hg_agent start          # first run copies config.quicksilver.json to ~/.quicksilver/ so redeploys never overwrite it
 ./bin/hg_agent status | logs | stop | restart
 ```

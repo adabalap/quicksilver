@@ -14,7 +14,7 @@ in plain language and get an answer drawn only from what you wrote, with the exa
 ## Quick start (Termux)
 
 ```bash
-pip install flask setproctitle
+pip install -r requirements.txt
 ./bin/hg_ui start            # http://127.0.0.1:5230
 ./bin/hg_ui status | logs | stop | restart
 ./bin/hg_ui backup [dest] | restore <file> | clear [--yes] | dedupe | import-keep <takeout.zip>
