@@ -301,18 +301,23 @@ class QuicksilverClient:
             CREATE INDEX IF NOT EXISTS idx_att_status ON attachments(transcript_status);
         """)
         db.commit()
-        # Embedding bookkeeping must never touch notes.updated_at (it drives the
-        # list order and the change watermark). Mirror of hg_ui's migration.
+        # Only content changes touch notes.updated_at (it drives the list order,
+        # "edited", and this agent's change watermark): the text, the user's
+        # title, text vs checklist. Never embeddings, archive, pin, hide or
+        # colour. Mirror of hg_ui's core.notes_updated_trigger; same SQL, so the
+        # two never fight over it.
         try:
+            cols = {r[1] for r in db.execute("PRAGMA table_info(notes)")}
+            watch = [c for c in ("body", "user_title", "note_type") if c in cols] or ["body"]
+            want = ("CREATE TRIGGER notes_updated AFTER UPDATE ON notes WHEN "
+                    + " OR ".join(f"NEW.{c} IS NOT OLD.{c}" for c in watch)
+                    + " BEGIN UPDATE notes SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') "
+                      "WHERE id = NEW.id; END;")
             row = db.execute("SELECT sql FROM sqlite_master WHERE type='trigger' "
                              "AND name='notes_updated'").fetchone()
-            if not (row and "embed_model" in (row[0] or "")):
+            if not (row and (row[0] or "") == want):
                 db.execute("DROP TRIGGER IF EXISTS notes_updated")
-                db.execute(
-                    "CREATE TRIGGER notes_updated AFTER UPDATE ON notes "
-                    "WHEN NEW.embedding IS OLD.embedding AND NEW.embed_model IS OLD.embed_model "
-                    "BEGIN UPDATE notes SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') "
-                    "WHERE id = NEW.id; END;")
+                db.execute(want)
                 db.commit()
         except Exception as e:
             log.warning(f"notes_updated trigger migration skipped: {e}")

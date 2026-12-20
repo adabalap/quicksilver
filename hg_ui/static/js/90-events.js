@@ -539,7 +539,7 @@ document.addEventListener("click", async e=>{
     if (r){ S.cur.pinned=r.pinned; renderDetail(S.cur); renderNotes();
       toast(r.pinned?"📌 Pinned to top":"Unpinned","ok"); }
     return; }
-  if (t.closest("#archBtn")){
+  if (t.closest("#archBtn") || t.closest("#unarchBtn")){
     if (!S.cur) return;
     const r = await api("/notes/"+S.cur.id+"/archive",{method:"POST"}).catch(()=>null);
     if (r){

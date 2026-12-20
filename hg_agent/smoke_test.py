@@ -869,7 +869,7 @@ def main():
     check("store_embedding does not touch updated_at", _c.execute("SELECT updated_at FROM notes WHERE id=?", (tn,)).fetchone()[0] == "2025-06-01T10:00:00.000Z")
     _c.execute("UPDATE notes SET body='really edited by the user now' WHERE id=?", (tn,)); _c.commit()
     check("a real body edit still bumps updated_at", _c.execute("SELECT updated_at FROM notes WHERE id=?", (tn,)).fetchone()[0] > "2026")
-    check("trigger carries the embedding guard", "embed_model" in _c.execute("SELECT sql FROM sqlite_master WHERE name='notes_updated'").fetchone()[0])
+    check("trigger watches only content", "NEW.body IS NOT OLD.body" in _c.execute("SELECT sql FROM sqlite_master WHERE name='notes_updated'").fetchone()[0])
 
     # ── photos, voice notes, sketches ────────────────────────────────────────
     section("Media pipeline: transcribe / read, then enrich")

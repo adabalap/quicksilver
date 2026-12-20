@@ -54,7 +54,7 @@ def system_health():
     })
 
 # ── API: Stats ────────────────────────────────────────────────────────────────
-APP_VERSION = "1.6.10"      # bump when you ship a user-visible release
+APP_VERSION = "1.6.11"      # bump when you ship a user-visible release
 # Bump when the page starts needing new routes; the page warns if the server is
 # older. This lives in Python ON PURPOSE -- it is the one thing in /api/version
 # that reports the RUNNING code. `build` next to it is read out of about.html at

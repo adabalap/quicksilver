@@ -1,25 +1,26 @@
 """Database setup: schema script, additive migrations and first-run seeding."""
 import sqlite3
 
-from .core import BASE_DIR, DB_PATH, _NOTES_UPDATED_TRIGGER, app, get_db, log
+from .core import BASE_DIR, DB_PATH, notes_updated_trigger, app, get_db, log
 from .fts import _init_fts
 from .highlights import _migrate_highlights
 
 
 def _fix_updated_trigger(db):
-    """Replace a legacy notes_updated trigger (no embedding guard). Idempotent."""
+    """Make notes_updated the content-only trigger (core.notes_updated_trigger).
+    Idempotent: replaced only when it differs, e.g. the legacy unguarded one, the
+    embedding-guard one (it re-dated archive/pin/hide), or one built before a
+    content column was added."""
     try:
+        want = notes_updated_trigger(db)
         row = db.execute("SELECT sql FROM sqlite_master WHERE type='trigger' "
                          "AND name='notes_updated'").fetchone()
-        if row and "embed_model" in (row[0] or ""):
-            return
-        cols = {r[1] for r in db.execute("PRAGMA table_info(notes)")}
-        if not {"embedding", "embed_model"} <= cols:
+        if row and (row[0] or "") == want:
             return
         db.execute("DROP TRIGGER IF EXISTS notes_updated")
-        db.execute(_NOTES_UPDATED_TRIGGER)
+        db.execute(want)
         db.commit()
-        log.info("migrated notes_updated trigger: embedding writes no longer touch updated_at")
+        log.info("notes_updated trigger: only content changes (text, title, list type) touch updated_at")
     except Exception as e:
         log.warning(f"notes_updated trigger migration skipped: {e}")
 

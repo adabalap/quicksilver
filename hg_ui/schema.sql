@@ -202,8 +202,11 @@ CREATE INDEX IF NOT EXISTS idx_chunks_note  ON note_chunks(note_id);
 CREATE INDEX IF NOT EXISTS idx_chunks_model ON note_chunks(model);
 
 -- ── Triggers: auto-update updated_at ─────────────────────────────────────────
+-- Replaced at start-up by server/core.py's _NOTES_UPDATED_TRIGGER, which fires only
+-- for content changes (body, user_title, note_type). Before migrations add
+-- user_title, it can only watch the body.
 CREATE TRIGGER IF NOT EXISTS notes_updated
-    AFTER UPDATE ON notes
+    AFTER UPDATE OF body ON notes
     BEGIN UPDATE notes SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
           WHERE id = NEW.id; END;
 

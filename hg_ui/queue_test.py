@@ -36,8 +36,8 @@ check(cl.post("/api/agent/jobs/retry").get_json()["retried"] == 0, "retry with n
 
 # ── updated_at integrity + repair of the re-index incident ───────────────────
 import repair_updated_at as rep
-check("trigger is guarded against embedding writes",
-      "embed_model" in db.execute("SELECT sql FROM sqlite_master WHERE name='notes_updated'").fetchone()[0])
+check("trigger watches only content (text, title, list type)",
+      "NEW.body IS NOT OLD.body" in db.execute("SELECT sql FROM sqlite_master WHERE name='notes_updated'").fetchone()[0])
 db.execute("INSERT INTO notes (id, body, created_at, updated_at) VALUES ('u1','body words here','2025-01-01T10:00:00.000Z','2025-01-01T10:00:00.000Z')"); db.commit()
 db.execute("UPDATE notes SET embedding=?, embed_model='m' WHERE id='u1'", (b"abcd",)); db.commit()
 check("embedding write leaves updated_at alone", db.execute("SELECT updated_at FROM notes WHERE id='u1'").fetchone()[0] == "2025-01-01T10:00:00.000Z")

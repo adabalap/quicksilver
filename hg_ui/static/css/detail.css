@@ -262,3 +262,10 @@
   position:relative}
 .tags .nid::after{content:"";position:absolute;inset:-8px -2px}
 .tags .nid:focus-visible{outline:2px solid var(--acc,currentColor);outline-offset:2px;border-radius:4px}
+
+/* An archived note: a quiet band at the top with the way back. */
+.arch-band{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 14px;
+  padding:6px 6px 6px 14px;border-radius:14px;background:rgba(108,92,231,.08);color:var(--ink2);font:600 13px var(--fb)}
+.arch-undo{min-height:40px;padding:0 16px;border-radius:12px;border:0;background:var(--violet);color:var(--on-violet);
+  font:700 13px var(--fb);cursor:pointer}
+.arch-undo:focus-visible{outline:2px solid var(--violet);outline-offset:2px}

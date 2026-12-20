@@ -121,16 +121,25 @@ def close_db(_):
     db = g.pop("db", None)
     if db: db.close()
 
-# The "touch updated_at on any UPDATE" trigger must NOT fire for embedding
-# bookkeeping. updated_at means "the user's content changed": it drives the list
-# sort, the agent's change watermark (re-enrichment!) and "what's new". The
-# agent rewrites notes.embedding/embed_model during (re)indexing, and with the
-# naive trigger that silently re-dated every note and re-queued them all.
-_NOTES_UPDATED_TRIGGER = (
-    "CREATE TRIGGER notes_updated AFTER UPDATE ON notes "
-    "WHEN NEW.embedding IS OLD.embedding AND NEW.embed_model IS OLD.embed_model "
-    "BEGIN UPDATE notes SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') "
-    "WHERE id = NEW.id; END;")
+# updated_at means "the user's content changed": it drives the list sort, the
+# agent's change watermark (re-enrichment!), "edited …" and "what's new". So the
+# trigger fires only when the content changes -- the text, your title, or text vs
+# checklist -- never for filing or bookkeeping. It first excluded the agent's
+# embedding writes (which had re-dated every note and re-queued them all); in
+# 1.6.11 it became a positive list, because archive, unarchive, pin, hide, colour
+# and the per-note switches re-dated a note too: unarchiving one moved it to the
+# top as if edited and sent it back through the agent.
+CONTENT_COLUMNS = ("body", "user_title", "note_type")
+
+def notes_updated_trigger(db) -> str:
+    """The trigger, watching whichever content columns this database has (an old
+    one may not have user_title yet; the migration re-checks on every start)."""
+    cols = {r[1] for r in db.execute("PRAGMA table_info(notes)")}
+    watch = [c for c in CONTENT_COLUMNS if c in cols] or ["body"]
+    return ("CREATE TRIGGER notes_updated AFTER UPDATE ON notes WHEN "
+            + " OR ".join(f"NEW.{c} IS NOT OLD.{c}" for c in watch)
+            + " BEGIN UPDATE notes SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') "
+              "WHERE id = NEW.id; END;")
 
 def _int_arg(name, default, lo=None, hi=None):
     """A query-string integer, clamped. Junk ("abc", "") gives the default

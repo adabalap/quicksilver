@@ -376,9 +376,13 @@ try:
         _bad_violet = []
         for _fn in sorted(os.listdir(_cssdir)):
             if not _fn.endswith(".css"): continue
-            for _i, _ln in enumerate(open(os.path.join(_cssdir, _fn), encoding="utf-8"), 1):
-                if "background:var(--violet)" in _ln and _re.search(r"color:#fff(?![0-9a-fA-F])", _ln):
-                    _bad_violet.append(f"{_fn}:{_i}")
+            # Whole rules, not lines: a rule split over two lines (1.6.9's Draft
+            # button) put the fill on one and the white on the next.
+            _src = open(os.path.join(_cssdir, _fn), encoding="utf-8").read()
+            for _m in _re.finditer(r"\{[^{}]*\}", _src):
+                _blk = _m.group(0)
+                if "background:var(--violet)" in _blk and _re.search(r"(?<![-\w])color:#fff(?![0-9a-fA-F])", _blk):
+                    _bad_violet.append(f"{_fn}:{_src.count(chr(10), 0, _m.start()) + 1}")
         check(not _bad_violet, f"no violet fill hard-codes white text over it: {_bad_violet[:4]}")
         _base = open(os.path.join(_cssdir, "base.css"), encoding="utf-8").read()
         check(_base.count("--on-violet:") == 3 and _base.count("--prism-soft:") == 3,

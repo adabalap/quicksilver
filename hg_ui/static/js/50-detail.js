@@ -20,6 +20,10 @@ function renderDetail(n){
   const pas = cardBg(n);
 
   let h = "";
+  // An archived note says so at the top, with the way back right there (it was
+  // only in the ⋯ sheet, and easy to miss).
+  if (n.archived) h += `<div class="arch-band" role="status"><span>In your archive</span>
+    <button type="button" class="arch-undo" id="unarchBtn">Unarchive</button></div>`;
   // A summary earns its place above a note only when the note is long enough
   // to need one. Over a two-line note it repeats the note, in the agent's
   // words, in the most prominent spot on the screen.
