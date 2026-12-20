@@ -118,3 +118,12 @@ html[data-nt="material"] .masonry{gap:12px}
 /* settings picker: each theme previews its own shape */
 .theme-card[data-note-theme-set="cartoon"] .theme-cluster{border:2px solid var(--ink);border-radius:12px;box-shadow:2px 2px 0 var(--ink)}
 .theme-card[data-note-theme-set="material"] .theme-cluster{border:0;border-radius:50%}
+
+/* A long tag shortens with an ellipsis inside its card, on every theme
+   (#telanganastatearchives ran past the card's edge). Last in the cascade so
+   no theme's pill rule can undo it. */
+.card .c-foot{min-width:0}
+.card .c-foot > span:first-child{flex:none}
+.card .c-foot .c-tag{color:var(--violet);font-weight:600;flex:0 1 auto;min-width:0;max-width:100%;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-sizing:border-box}
+.c-links{flex:none}

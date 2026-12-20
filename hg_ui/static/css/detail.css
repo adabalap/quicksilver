@@ -65,7 +65,7 @@
   border:1px solid rgba(29,26,38,.12);font-size:12px;font-weight:700;
   color:var(--ink2);font-family:var(--fm)}
 .tags{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
-.tag{font-family:var(--fm);font-size:11.5px;font-weight:600;color:var(--violet);
+.tag{font-family:var(--fm);font-size:11.5px;font-weight:600;color:var(--violet);max-width:100%;overflow-wrap:anywhere;
   background:rgba(108,92,231,.08);padding:4px 11px;border-radius:13px}
 .sumcard{font-family:var(--fb);font-style:italic;font-size:14.5px;line-height:1.7;
   color:var(--ink2);padding:13px 16px;border-radius:14px;background:var(--soft);
@@ -256,7 +256,9 @@
   cursor:pointer;transition:background .15s}
 .rev-restore:active{background:rgba(108,92,231,.16)}
 
-/* The note id under the dates: quiet, monospace, copies on tap (44px target height via padding). */
-.meta .nid{font:inherit;color:var(--mut);background:none;border:0;padding:8px 0;margin:-6px 0;cursor:pointer;
-  text-decoration:underline dotted;text-underline-offset:3px}
-.meta .nid:focus-visible{outline:2px solid var(--acc,currentColor);outline-offset:2px;border-radius:4px}
+/* The note id beside the tags: a quiet outlined chip, monospace, copies on tap (44px tall target). */
+.tags .nid{font-family:var(--fm);font-size:11.5px;color:var(--mut);background:none;
+  border:1px dashed var(--line2,rgba(29,26,38,.18));border-radius:13px;padding:4px 11px;cursor:pointer;
+  position:relative}
+.tags .nid::after{content:"";position:absolute;inset:-8px -2px}
+.tags .nid:focus-visible{outline:2px solid var(--acc,currentColor);outline-offset:2px;border-radius:4px}

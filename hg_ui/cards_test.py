@@ -33,6 +33,10 @@ NOTES = {
     "telugu": "Telugu poem draft: వెన్నెల రాత్రి చెరువు గట్టున కూర్చుని చూసిన ఆకాశం",
 }
 ids = {k: cl.post("/api/notes", json={"body": v}).get_json()["id"] for k, v in NOTES.items()}
+# A long tag (it ran past the card's edge on the phone, 20 Dec).
+import sqlite3 as _sq
+_c = _sq.connect(os.environ["QS_DB"]); _c.execute("INSERT INTO tags (note_id, tag) VALUES (?, ?)", (ids["two"], "telanganastatearchives"))
+_c.commit(); _c.close()
 threading.Thread(target=lambda: qs.app.run(port=PORT, threaded=True, use_reloader=False), daemon=True).start()
 time.sleep(1.2)
 B = f"http://127.0.0.1:{PORT}"
@@ -65,6 +69,14 @@ with sync_playwright() as pw:
             pg.close(); continue
         print("\n▸ Cards")
         card = lambda k: pg.locator(f'article.card[data-id="{ids[k]}"]')
+        for nt in ("colorful", "cartoon", "material"):
+            pg.evaluate(f"localStorage.setItem('hg_note_theme','{nt}'); _applyNtAttr()"); pg.wait_for_timeout(200)
+            fit = pg.evaluate(f"""(() => {{ const c = document.querySelector('article.card[data-id="{ids["two"]}"]');
+                const t = c && c.querySelector('.c-tag'); if (!t) return 'no tag';
+                const a = c.getBoundingClientRect(), b = t.getBoundingClientRect();
+                return b.right <= a.right - 8 && b.left >= a.left ? 'ok' : `tag ${{b.left|0}}..${{b.right|0}} card ${{a.left|0}}..${{a.right|0}}`; }})()""")
+            check(f"{nt}: a long tag stays inside its card", fit == "ok", fit)
+        pg.evaluate("localStorage.removeItem('hg_note_theme'); _applyNtAttr()"); pg.wait_for_timeout(200)
         t = card("long").locator(".c-title").inner_text()
         check(f"a long first line is cut at a word, with an ellipsis: {t!r}", t.endswith("…") and t[:-1].split()[-1] in NOTES["long"].split() and len(t) <= 61, t)
         body = card("long").locator(".c-body").count()
@@ -100,15 +112,15 @@ with sync_playwright() as pw:
               and not re.search(r"[\U0001F300-\U0001FAFF\u270F\u2728]", acts), acts)
         det = pg.locator("#detExpand").inner_text().lower() if pg.locator("#detExpand").count() else "details"
         check("'Details' is said once in its row", det.count("details") == 1, det)
-        nid = pg.locator("#dBody .meta .nid")
+        nid = pg.locator("#dBody .tags .nid")
         cur_id = pg.evaluate("S.cur && S.cur.id")
-        check("the note id is shown under the dates (it went missing in the Dec rewrite)",
+        check("the note id is shown beside the tags, near the top (under the dates it went unseen)",
               nid.count() == 1 and cur_id and cur_id in nid.inner_text(), nid.inner_text() if nid.count() else "none")
         pg.context.grant_permissions(["clipboard-read", "clipboard-write"])
         nid.click(); pg.wait_for_timeout(250)
         copied = pg.evaluate("navigator.clipboard.readText().catch(()=>'')")
         check("tapping it copies the id, and the note stays in reading view",
-              copied == cur_id and pg.locator("#dBody .meta .nid").count() == 1, f"{copied!r} vs {cur_id!r}")
+              copied == cur_id and pg.locator("#dBody .tags .nid").count() == 1, f"{copied!r} vs {cur_id!r}")
         if SHOTS: pg.screenshot(path=os.path.join(SHOTS, "detail-light.png"))
         check("nothing was fetched from another site", not external, str(external[:3]))
         pg.close()

@@ -65,8 +65,13 @@ function renderDetail(n){
           data-has-event="${r.calendar_event_id?1:0}"
           aria-label="Dismiss reminder" title="Dismiss reminder">✕</button></div>`).join("")}</div>`;
 
-  if (n.tags?.length) h += `<div class="tags">${n.tags.map(t=>
-    `<span class="tag">#${esc(t)}</span>`).join("")}</div>`;
+  // The tags, and the note's id beside them: high enough to see without
+  // scrolling (under the dates at the very end, it went unseen). It names the
+  // note in the agent's log, the CLI (brief-check, relations) and links, and
+  // copies on tap.
+  h += `<div class="tags">${(n.tags||[]).map(t=>
+    `<span class="tag">#${esc(t)}</span>`).join("")}<button class="nid" data-nid="${esc(n.id)}"
+    aria-label="Copy note id ${esc(n.id)}">id ${esc(n.id)}</button></div>`;
 
   // Status sits with the content it describes; actions move to the bottom.
   // Shown only when the state is news. "Approved" was on every note -- they
@@ -299,11 +304,8 @@ function renderDetail(n){
     <div class="hl-cap">Select any text in the note to highlight it</div>`;
 
   const _when = t => new Date(t).toLocaleString([], {day:"numeric", month:"short", year:"numeric", hour:"numeric", minute:"2-digit"});
-  // The note's id stays visible (and copies on tap): it is how a note is named
-  // in the agent's log, the CLI (brief-check, relations) and links.
   h += `<div class="meta">Created ${esc(_when(n.created_at))}${n.updated_at && n.updated_at !== n.created_at
-    ? ` · edited ${esc(_when(n.updated_at))}` : ""}<br/><button class="nid" data-nid="${esc(n.id)}"
-    aria-label="Copy note id ${esc(n.id)}">id ${esc(n.id)}</button></div>`;
+    ? ` · edited ${esc(_when(n.updated_at))}` : ""}</div>`;
   $("dBody").innerHTML = h;
   $("ctaBar").style.display = fresh ? "block" : "none";
   $("ctaBtn").textContent = verbatim ? "✓ Approve note" : "Review suggestion";
