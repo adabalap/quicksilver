@@ -43,9 +43,9 @@ function watchAsk(turn){
 document.addEventListener("visibilitychange", ()=>{
   if (!document.hidden && S.askActive && S.askActive.status === "pending") pollAsk(S.askActive);
 });
-async function askQuestion(question, follow){
+async function askQuestion(question, follow, scope){
   question = (question||"").trim();
-  if (!question) return;
+  if (!question && !scope) return;
   $("feed").style.display = "none";
   $("homeStrips").style.display = "none";
   $("askPanel").classList.add("on");
@@ -55,8 +55,8 @@ async function askQuestion(question, follow){
   const hist = (follow && kind!=="write") ? S.askThread.filter(t=>t.status==="done" && t.answer).slice(-2)
       .map(t=>({question:t.question, answer:t.answer, cited_note_ids:t.citedIds||[]})) : [];
   const kind = S.askKind;
-  const turn = { id:null, question, kind, status:"pending", retrieved:[], moreOpen:false, otherOpen:false,
-                 refs:null, citedIds:[] };
+  const turn = { id:null, question: question || (scope ? "A note from " + scopeWords(scope) : ""), kind, status:"pending",
+                 retrieved:[], moreOpen:false, otherOpen:false, refs:null, citedIds:[], scope:null };
   S.askThread.push(turn);
   if (S.askThread.length > 4) S.askThread.shift();
   S.askActive = turn;
@@ -64,11 +64,13 @@ async function askQuestion(question, follow){
   if (follow) document.getElementById("askTurn"+(S.askThread.length-1))
       ?.scrollIntoView({block:"start",behavior:"smooth"});
   try {
-    const res = await api("/ask", { method:"POST", body:{ question, history:hist, mode:kind } });
+    const res = await api("/ask", { method:"POST", body: scope ? { question, mode:"write", scope }
+                                                         : { question, history:hist, mode:kind } });
     if (S.askActive !== turn) return; // superseded / dismissed
     turn.id = res.request_id;
     turn.retrieved = res.retrieved || [];
     turn.window = res.window || null;
+    turn.scope = res.scope || null;
     if (res.status === "done"){
       turn.status = "done"; turn.answer = res.answer;
       turn.citedIds = res.cited_note_ids || [];
@@ -144,8 +146,82 @@ function showAskHint(){
   const ki = ASK_KIND_INFO[S.askKind];
   p.innerHTML = `${askKindsHtml()}<div class="ask-empty"><h4>${ki.h}</h4>
     <p>${ki.p}</p>
-    <div class="eg">${ASK_EXAMPLES[S.askKind].map(q=>`<button type="button" data-eg="${esc(q)}">${esc(q)}</button>`).join("")}</div></div>`;
+    <div class="eg">${ASK_EXAMPLES[S.askKind].map(q=>`<button type="button" data-eg="${esc(q)}">${esc(q)}</button>`).join("")}</div>
+    ${S.askKind==="write" ? scopePickHtml() : ""}</div>`;
+  if (S.askKind==="write") scopePreview();
 }
+
+/* Write from tags: pick notes by tag rather than by search. A term matches every
+   tag containing it ("work" → #work, #work-travel); Any or All of the terms.
+   What to write is the text in the box above; empty, it drafts a note that
+   brings the notes together. */
+S.askScope = S.askScope || { tags: [], match: "any" };
+function scopeWords(sc){
+  const ts = (sc.terms || sc.tags || []).map(t=>"#"+t);
+  return (ts.length > 1 ? "tags containing " : "a tag containing ") + ts.join(sc.match==="all" ? " and " : " or ");
+}
+function scopePickHtml(){
+  const sc = S.askScope;
+  return `<section class="asp" aria-label="Write from tags">
+    <h5>Or write from tags</h5>
+    <label class="asp-in"><span>#</span><input id="aspIn" type="text" inputmode="text" autocomplete="off"
+      placeholder="work, gcc, citizens" value="${esc(sc.tags.join(", "))}" aria-label="Tags to write from"/></label>
+    <div class="asp-mode" role="radiogroup" aria-label="Which notes">
+      <button type="button" role="radio" data-asp-match="any" aria-checked="${sc.match!=="all"}" class="${sc.match!=="all"?"on":""}">Any of these</button>
+      <button type="button" role="radio" data-asp-match="all" aria-checked="${sc.match==="all"}" class="${sc.match==="all"?"on":""}">All of these</button>
+    </div>
+    <div class="asp-prev" id="aspPrev" aria-live="polite"></div>
+    <button type="button" class="asp-go" id="aspGo" disabled>Draft a note</button>
+  </section>`;
+}
+let _aspT = 0, _aspSeq = 0;
+async function scopePreview(){
+  const prev = $("aspPrev"), go = $("aspGo");
+  if (!prev) return;
+  const sc = S.askScope, seq = ++_aspSeq;
+  if (!sc.tags.length){
+    // Nothing typed yet: offer the most used tags to start from.
+    try {
+      const top = ((await api("/tags")).tags || []).slice(0, 10);
+      if (seq !== _aspSeq) return;
+      prev.innerHTML = top.length ? `<div class="asp-tags">${top.map(t=>
+        `<button type="button" data-asp-add="${esc(t.tag)}">#${esc(t.tag)} <span>${t.count}</span></button>`).join("")}</div>` : "";
+    } catch(e){ prev.innerHTML = ""; }
+    go.disabled = true; go.textContent = "Draft a note";
+    return;
+  }
+  try {
+    const q = sc.tags.map(t=>"t="+encodeURIComponent(t)).join("&");
+    const r = await api(`/tags/scope?${q}&match=${sc.match}`);
+    if (seq !== _aspSeq) return;
+    prev.innerHTML = r.notes
+      ? `<p>${r.notes} note${r.notes>1?"s":""}${r.notes > r.reads ? ` (the newest ${r.reads} are read)` : ""}</p>
+         <div class="asp-tags">${r.tags.map(t=>`<span>#${esc(t.tag)} <span>${t.count}</span></span>`).join("")}</div>`
+      : `<p>No notes have ${esc(scopeWords(r))}.</p>`;
+    go.disabled = !r.notes;
+    go.textContent = r.notes ? `Draft a note from ${r.notes} note${r.notes>1?"s":""}` : "Draft a note";
+  } catch(e){
+    if (seq !== _aspSeq) return;
+    prev.innerHTML = `<p>Couldn't reach the app to count notes.</p>`; go.disabled = true;
+  }
+}
+document.addEventListener("input", e=>{
+  if (e.target.id !== "aspIn") return;
+  S.askScope.tags = e.target.value.split(/[,\s]+/).map(t=>t.replace(/^#/,"").trim().toLowerCase()).filter(Boolean).slice(0, 8);
+  clearTimeout(_aspT); _aspT = setTimeout(scopePreview, 250);
+});
+document.addEventListener("click", e=>{
+  const m = e.target.closest("[data-asp-match]");
+  if (m){ S.askScope.match = m.dataset.aspMatch;
+    document.querySelectorAll("[data-asp-match]").forEach(b=>{ const on = b===m; b.classList.toggle("on", on); b.setAttribute("aria-checked", on); });
+    scopePreview(); return; }
+  const a = e.target.closest("[data-asp-add]");
+  if (a){ const t = a.dataset.aspAdd; if (!S.askScope.tags.includes(t)) S.askScope.tags.push(t);
+    $("aspIn").value = S.askScope.tags.join(", "); scopePreview(); return; }
+  if (e.target.closest("#aspGo") && !$("aspGo").disabled){
+    askQuestion($("srchIn").value, false, { tags: S.askScope.tags.slice(), match: S.askScope.match });
+  }
+});
 function exitAskMode(){
   S.askMode = false; S.askActive = null; S.askThread = [];
   $("homeStrips").style.display = "";
@@ -233,7 +309,9 @@ function askTurnHtml(a, t){
            `<div class="ask-other" data-id="${esc(ex.id)}"><span class="o-t">${esc(ex.title||"Untitled")}</span>
             ${typeof ex.score==="number"?`<span class="o-m">${Math.round(ex.score*100)}%</span>`:""}</div>`).join("")}</div>`
       : `<button class="ask-more" data-t="${t}" data-act="show-others">Also looked at (${others.length}) ▾</button>`) : "";
-    const win = a.window && a.window.total > a.window.shown
+    const win = a.scope && a.scope.total
+      ? `<div class="ask-scope">Written from ${a.scope.total > a.scope.shown ? `the ${a.scope.shown} newest of ${a.scope.total}` : `${a.scope.total}`} note${a.scope.total>1?"s":""} with ${esc(scopeWords(a.scope))}.</div>`
+      : a.window && a.window.total > a.window.shown
       ? `<div class="ask-scope">Based on the ${a.window.shown} most recent of ${a.window.total} notes from that period.</div>` : "";
     body = `<div class="ask-a${rich?" md":""}">${ansHtml}</div>${win}`
          + (rich ? `<div class="ask-acts"><button type="button" data-ask-save="${t}">Save as note</button>

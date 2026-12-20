@@ -167,6 +167,29 @@ input,textarea{font-family:inherit}
 .ask-empty .eg button{text-align:left;border:1px solid var(--line);background:var(--card);color:var(--ink);
   border-radius:14px;padding:11px 14px;font:500 13.5px var(--fb);cursor:pointer;line-height:1.35}
 .ask-empty .eg button:active{border-color:var(--violet);color:var(--violet)}
+/* Write from tags: a quiet second way into Write, under the examples. */
+.asp{margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}
+.asp h5{margin:0 0 10px;font:700 13.5px var(--fb);color:var(--ink)}
+.asp-in{display:flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--card);
+  border-radius:12px;padding:0 12px;min-height:44px}
+.asp-in span{font:600 14px var(--fm);color:var(--violet)}
+.asp-in input{flex:1;min-width:0;border:0;background:none;color:var(--ink);font:500 14px var(--fm);outline:none;padding:10px 0}
+.asp-in:focus-within{border-color:var(--violet)}
+.asp-mode{display:flex;gap:8px;margin-top:10px}
+.asp-mode button{flex:1;min-height:40px;border-radius:12px;border:1px solid var(--line);background:none;
+  color:var(--ink2);font:600 13px var(--fb)}
+.asp-mode button.on{border-color:var(--violet);color:var(--violet);background:rgba(108,92,231,.08)}
+.asp-prev{margin-top:10px;font-size:13px;color:var(--mut)}
+.asp-prev p{margin:0 0 8px}
+.asp-tags{display:flex;flex-wrap:wrap;gap:6px}
+.asp-tags > *{font:600 12px var(--fm);color:var(--violet);background:rgba(108,92,231,.08);border:0;
+  border-radius:12px;padding:5px 10px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.asp-tags button{min-height:32px;cursor:pointer}
+.asp-tags span span,.asp-tags button span{color:var(--mut);font-weight:500}
+.asp-go{margin-top:12px;width:100%;min-height:46px;border:0;border-radius:14px;background:var(--violet);
+  color:#fff;font:700 14px var(--fb);cursor:pointer}
+.asp-go:disabled{opacity:.4;cursor:default}
+.asp :focus-visible{outline:2px solid var(--violet);outline-offset:2px}
 .spin svg{animation:spin .7s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 

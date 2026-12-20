@@ -56,9 +56,10 @@ def reach(m, seen=()):
 cyc = [m for m in sfiles if m in set(reach(m, (m,)))]
 check(not cyc, f"no import cycles between server modules: {cyc}")
 # 95 -> 98: /api/captures, /api/captures/scan, /api/captures/forget.
+# 104 -> 105: /api/tags/scope (Write from tags).
 # This number is a tripwire, not a fact about the design -- it is here so
 # that adding a route is a deliberate act. Bump it WITH the routes.
-check(len(list(qs.app.url_map.iter_rules())) == 104, f"the app serves 104 URL rules (got {len(list(qs.app.url_map.iter_rules()))})")
+check(len(list(qs.app.url_map.iter_rules())) == 105, f"the app serves 105 URL rules (got {len(list(qs.app.url_map.iter_rules()))})")
 
 # API_LEVEL (Python) and API_NEED (the page) are what let the page notice it is
 # newer than the running server and say "restart hg_ui" instead of letting an

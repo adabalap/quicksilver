@@ -173,14 +173,70 @@ def _ask_refs(answer: str, excerpts: list, cited_ids: list) -> list:
                      "support": round(score, 2), "level": level})
     return refs
 
+# ── Write from tags ───────────────────────────────────────────────────────────
+# "Draft a note from everything tagged #work, #gcc": the notes are chosen by tag,
+# not by search, and handed to the same section-by-section writer as Write. A
+# term matches every tag that CONTAINS it ("work" → #work, #work-travel), so a
+# family of tags is one term. "any": a note with a tag for at least one term;
+# "all": a note with a tag for every term. Newest first; the writer reads the
+# newest MAX_WRITE_EXCERPTS and the answer says how many of how many.
+MAX_SCOPE_TERMS = 8
+DEFAULT_SCOPE_REQUEST = ("Draft one note that brings these notes together: what they cover, "
+                         "the decisions made, and what is still open.")
+
+def _scope_terms(raw) -> list:
+    if isinstance(raw, str):
+        raw = re.split(r"[,\s]+", raw)
+    out = []
+    for t in raw or []:
+        t = str(t).strip().lstrip("#").lower()
+        t = re.sub(r"[^\w\-]", "", t)[:40]
+        if t and t not in out:
+            out.append(t)
+    return out[:MAX_SCOPE_TERMS]
+
+def _tag_scope(db, terms: list, match: str) -> dict:
+    """Notes (newest first) and the tags that matched, for these terms."""
+    if not terms:
+        return {"ids": [], "tags": []}
+    like = ["%" + t.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%" for t in terms]
+    live = ("COALESCE(n.hidden,0)=0 AND COALESCE(n.archived,0)=0 AND TRIM(COALESCE(n.body,''))<>''")
+    per_term = [f"EXISTS (SELECT 1 FROM tags t WHERE t.note_id=n.id AND LOWER(t.tag) LIKE ? ESCAPE '\\')" for _ in terms]
+    cond = (" AND " if match == "all" else " OR ").join(per_term)
+    ids = [r["id"] for r in db.execute(
+        f"SELECT n.id FROM notes n WHERE {live} AND ({cond}) ORDER BY n.created_at DESC", like).fetchall()]
+    tags = []
+    if ids:
+        ph = ",".join("?" * len(ids))
+        any_term = " OR ".join("LOWER(tag) LIKE ? ESCAPE '\\'" for _ in terms)
+        tags = [{"tag": r["tag"], "count": r["c"]} for r in db.execute(
+            f"SELECT tag, COUNT(*) c FROM tags WHERE note_id IN ({ph}) AND ({any_term}) "
+            f"GROUP BY tag ORDER BY c DESC, tag LIMIT 24", ids + like).fetchall()]
+    return {"ids": ids, "tags": tags}
+
+@app.route("/api/tags/scope", methods=["GET"])
+def tag_scope():
+    """Preview for Write from tags: how many notes, and which tags, the terms pick."""
+    terms = _scope_terms(request.args.getlist("t") or request.args.get("q", ""))
+    match = "all" if request.args.get("match") == "all" else "any"
+    sc = _tag_scope(get_db(), terms, match)
+    return jsonify({"terms": terms, "match": match, "notes": len(sc["ids"]),
+                    "reads": min(len(sc["ids"]), MAX_WRITE_EXCERPTS), "tags": sc["tags"]})
+
 @app.route("/api/ask", methods=["POST"])
 def ask_notes():
     db = get_db()
     data = request.get_json(force=True) or {}
     question = (data.get("question") or "").strip()
+    mode = data.get("mode") if data.get("mode") in ("chat", "write") else "notes"
+    scope = data.get("scope") if isinstance(data.get("scope"), dict) else None
+    terms = _scope_terms(scope.get("tags")) if scope and mode == "write" else []
+    if scope and mode == "write" and not terms:
+        return jsonify({"error": "pick at least one tag"}), 400
+    if terms and not question:
+        question = DEFAULT_SCOPE_REQUEST
     if not question:
         return jsonify({"error": "question required"}), 400
-    mode = data.get("mode") if data.get("mode") in ("chat", "write") else "notes"
     question = question[:(1000 if mode == "write" else 500)]
     history = _clean_ask_history(data.get("history"))
     if mode == "chat":
@@ -218,7 +274,15 @@ def ask_notes():
         kw = " ".join(topic) or kw
         search_text = kw
     window_total = 0
-    if lo and hi and _is_window_only(residual) and not history:
+    scope_info = None
+    if terms:
+        # Write from tags: the notes are the ones tagged, not the ones a search would rank.
+        match = "all" if scope.get("match") == "all" else "any"
+        sc = _tag_scope(db, terms, match)
+        scope_info = {"terms": terms, "match": match, "total": len(sc["ids"]),
+                      "shown": min(len(sc["ids"]), MAX_WRITE_EXCERPTS)}
+        ret = {"ids": sc["ids"], "qvec": None, "info": {}}
+    elif lo and hi and _is_window_only(residual) and not history:
         # A whole-period question ("summarise my notes from last week"): skip relevance ranking, which has
         # no topic to rank on, and hand the model the period's notes, newest first.
         rows = db.execute("SELECT id FROM notes n WHERE COALESCE(n.hidden,0)=0 AND COALESCE(n.archived,0)=0 "
@@ -248,7 +312,10 @@ def ask_notes():
     if not top_ids:
         # Nothing plausible in the corpus — answer immediately, no model call,
         # no battery spent on a near-certain miss.
-        if mode == "write":
+        if terms:
+            answer = ("No notes have " + (" and " if scope_info["match"] == "all" else " or ").join(
+                f"a tag containing “{t}”" for t in terms) + ".")
+        elif mode == "write":
             answer = "I couldn't find notes on that topic to write from."
         elif lo and hi and _is_window_only(residual):
             answer = "You didn't write any notes in that period."
@@ -261,7 +328,7 @@ def ask_notes():
                       VALUES (?,?,?,?,?,?,?,?)""",
                    (rid, question, "[]", "done", answer, "[]", _now(), mode))
         db.commit()
-        return jsonify({"request_id": rid, "status": "done",
+        return jsonify({"request_id": rid, "status": "done", "scope": scope_info,
                          "answer": answer, "cited_note_ids": []})
 
     excerpts = []
@@ -297,7 +364,7 @@ def ask_notes():
                (rid, model_q, json.dumps(excerpts), json.dumps(history), mode))
     db.commit()
     _broadcast("ask_requested", {"request_id": rid})
-    return jsonify({"request_id": rid, "status": "pending", "mode": mode,
+    return jsonify({"request_id": rid, "status": "pending", "mode": mode, "scope": scope_info,
                     "window": {"total": window_total, "shown": len(excerpts)} if window_total > len(excerpts) else None,
                     "retrieved": [{k: v for k, v in e.items() if k != "text"} if mode == "write" else e
                                   for e in excerpts]})
