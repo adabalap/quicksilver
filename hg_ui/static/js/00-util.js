@@ -116,7 +116,14 @@ function getNoteTheme(){
   try { const v = localStorage.getItem("hg_note_theme"); return NOTE_THEMES[v] ? v : "colorful"; }
   catch(e){ return "colorful"; }
 }
-function _applyNtAttr(){ try { document.documentElement.dataset.nt = getNoteTheme(); } catch(e){} }
+function _applyNtAttr(){ try { document.documentElement.dataset.nt = getNoteTheme(); document.documentElement.dataset.nf = getNoteFont(); } catch(e){} }
+/* Note text: the phone's own font ("system", default) or the book serif. */
+function getNoteFont(){ try { return localStorage.getItem("hg_note_font") === "serif" ? "serif" : "system"; } catch(e){ return "system"; } }
+function setNoteFont(v){
+  try { localStorage.setItem("hg_note_font", v === "serif" ? "serif" : "system"); } catch(e){}
+  _applyNtAttr();
+  try { if (typeof renderSettings === "function" && $("setBody")) renderSettings(); } catch(e){}
+}
 function setNoteTheme(v){
   if (!NOTE_THEMES[v]) return;
   try { localStorage.setItem("hg_note_theme", v); } catch(e){}

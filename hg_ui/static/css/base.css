@@ -4,7 +4,7 @@
   --line:#ececf1; --line2:#dcdae6;
   --violet:#6C5CE7; --teal:#2f9e77; --amber:#e8964a; --pink:#e0447e; --rose:#e05252;
   --prism:linear-gradient(135deg,#6C5CE7,#00B4D8 45%,#43AA8B 72%,#F72585);
-  --fd:'Plus Jakarta Sans','Noto Sans Telugu',sans-serif; --fb:'Lora','Noto Serif Telugu',Georgia,serif; --fm:'JetBrains Mono','Noto Sans Telugu',monospace;
+  --fd:'Plus Jakarta Sans','Noto Sans Telugu',sans-serif; --fb:system-ui,-apple-system,Roboto,'Noto Sans Telugu','Segoe UI',sans-serif; --fm:'JetBrains Mono','Noto Sans Telugu',monospace;
   --nav:60px; --sb:env(safe-area-inset-bottom,0px);
   --rail:290px;   /* desktop sidebar width; 0 when collapsed (body.rail-off) */
   --sh:0 1px 2px rgba(29,26,38,.05); --sh2:0 10px 32px rgba(29,26,38,.12);
@@ -47,6 +47,11 @@
   }
 }
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+/* Note text uses the phone's own font by default (Roboto on Android, Samsung's on
+   One UI, San Francisco on iOS): what makes text feel native is the face, size
+   and spacing the rest of the phone uses. The book serif (Lora) is a choice in
+   Settings > Appearance > Note text; fonts.css only downloads it when chosen. */
+html[data-nf="serif"]{--fb:'Lora','Noto Serif Telugu',Georgia,serif}
 html{-webkit-text-size-adjust:100%}
 body{font-family:var(--fd);background:var(--bg);color:var(--ink);
   height:100%;overflow:hidden;overscroll-behavior:none}

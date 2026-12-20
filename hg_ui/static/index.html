@@ -14,6 +14,8 @@
   try{
     var t = localStorage.getItem("hg_theme") || "system";
     if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+    // Note text font too, so a Serif reader never sees a frame of the phone font.
+    if (localStorage.getItem("hg_note_font") === "serif") document.documentElement.dataset.nf = "serif";
     var dark = t === "dark" ||
       (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
     var m = document.querySelector('meta[name="theme-color"]');

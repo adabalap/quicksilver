@@ -111,6 +111,14 @@ function renderSettings(){
         </div>
       </div>
       <div class="set-item">
+        <div class="set-t">Note text</div>
+        <div class="set-d">Your phone's own font, like a notes app; or a book serif for long reading.</div>
+        <div class="set-seg" id="noteFontOpts">
+          ${[["system","Phone font"],["serif","Serif"]].map(([v,l])=>
+            `<button class="set-seg-b${getNoteFont()===v?" on":""}" data-note-font-set="${v}">${l}</button>`).join("")}
+        </div>
+      </div>
+      <div class="set-item">
         <div class="set-t">Note color</div>
         <div class="set-d">${NOTE_THEMES[_noteTheme]?.d || "Pick a mood for your notes feed — like choosing a chat wallpaper."}</div>
         <div class="set-swatches theme-grid" id="noteThemeOpts">

@@ -64,6 +64,8 @@ document.addEventListener("click", async e=>{
     renderSettings();                    // reflect the new selection
     return; }
   // Note-colour theme — same immediate-apply, locally-persisted pattern.
+  const nfb = t.closest("[data-note-font-set]");
+  if (nfb){ setNoteFont(nfb.dataset.noteFontSet); return; }
   const ntb = t.closest("[data-note-theme-set]");
   if (ntb){ setNoteTheme(ntb.dataset.noteThemeSet); return; }
   // Connection mode — switching reloads the page against the new API_BASE.
