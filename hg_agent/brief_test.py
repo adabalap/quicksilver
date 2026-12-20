@@ -590,6 +590,14 @@ _unvouched = dict(byk["rem-Lr1"], key="cap-x1", committed=False)          # e.g.
 check("an uncommitted item never alerts, even with a date", all(c["key"] != "cap-x1" for c in medha_brief.notify_wanted(c0 + [_unvouched], 10)))
 c_off = medha_brief.gather(db, datetime.now(), amounts=False, app_base=APP, actions=True, actions_max=10, review=False)
 check("with the gate off, everything is committed", all(c.get("committed", True) for c in c_off))
+db.execute("INSERT INTO reminders (id, note_id, title, datetime_hint, datetime_resolved, dismissed, source) VALUES ('Lr3','L1','Thomas Blackwell DOB','','',0,'agent')")
+db.execute("INSERT INTO reminders (id, note_id, title, datetime_hint, datetime_resolved, dismissed, source) VALUES ('Lr4','L1','Headroom GitHub Repository','','',0,'user')")
+db.commit()
+rk = {c["key"] for c in medha_brief.reminder_candidates(db, datetime.now(), APP)}
+check("an undated 'reminder' the model made of a name is not on the brief (20 Dec)", "rem-Lr3" not in rk, str(rk))
+check("…but one you set yourself always is, whatever it says", "rem-Lr4" in rk)
+check("…and a real undated one the model found still is (for review)", "rem-Lr2" in rk)
+db.execute("DELETE FROM reminders WHERE id IN ('Lr3','Lr4')"); db.commit()
 check("a v2 obligation says committed=false for review items",
       [o.get("committed") for o in medha_brief.pick(c0, limit=10, protocol=2) if o.get("id") == "act-La1"] == [False])
 

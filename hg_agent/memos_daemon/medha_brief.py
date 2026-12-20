@@ -426,6 +426,11 @@ def reminder_candidates(db, now, app_base="", back=7, ahead=14):
             "ORDER BY x.rowid DESC LIMIT 20"):
         if r["id"] in billrem:
             continue
+        # Same shape test as found tasks: a name or a title the model saved as a
+        # reminder with no date ("Thomas Blackwell DOB") is not something to do.
+        # Reminders you set yourself are always kept.
+        if r["source"] != "user" and not looks_like_task(r["title"]):
+            continue
         url = app_url(app_base, r["note_id"])
         hint = _clip(r["datetime_hint"], 60)
         rtitle = _clip(r["title"], MAX_TITLE) or "Reminder"
