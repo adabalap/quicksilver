@@ -2,7 +2,7 @@
 
 > **Running on a phone?** Run hg_ui as a supervised service (survives closing the terminal, restarts on crash, starts at boot): see [`ops/termux/README.md`](../ops/termux/README.md).
 
-Version **1.6.12**. A Progressive Web App on Flask + SQLite. You write the way you would on paper: messy, fast, unpunctuated.
+Version **1.6.13**. A Progressive Web App on Flask + SQLite. You write the way you would on paper: messy, fast, unpunctuated.
 A local AI agent ([hg_agent](../hg_agent/README.md)) reads each note on your phone and quietly adds a title, tags, a summary,
 related notes, the tasks buried in the text and the dates that belong on a calendar. Later you can ask your notes a question
 in plain language and get an answer drawn only from what you wrote, with the exact notes cited.
@@ -184,6 +184,7 @@ python3 tools/perf.py --seed 3000                     # builds a throwaway datab
 | **1.6.4** | Version kept in step with the agent (Now brief fix) |
 | **1.6.5** | Version kept in step with the agent (longer Now brief) |
 | **1.6.6** | Version kept in step with the agent (full Now brief) |
+| **1.6.13** | Released with hg_agent 1.6.13 (Write no longer fails on long notes) |
 | **1.6.12** | Released with hg_agent 1.6.12 |
 | **1.6.11** | Archive is filing, not editing: archive, unarchive, pin, hide, colour and the per-note switches no longer change a note's "last updated" (so an unarchived note returns to its place and is not re-processed); only the text, your title or text vs checklist count. Archived notes say so at the top with an Unarchive button, and their card's quick action is Unarchive |
 | **1.6.10** | Released with hg_agent 1.6.10 (follow-ups go through review; brief-check traces each item) |

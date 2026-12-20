@@ -16,7 +16,7 @@ person is waiting), `batch` for enrichment, media and digests. A 429 is honoured
 `Retry-After` (Medha is busy or thermally gated — not broken, so no fallback).
 """
 from __future__ import annotations
-import base64, contextlib, json, os, shutil, subprocess, tempfile, threading, time, wave
+import base64, contextlib, json, os, re, shutil, subprocess, tempfile, threading, time, wave
 import requests
 from .engine import GemmaEngine
 from .logging_setup import log
@@ -72,6 +72,29 @@ def _err_code(r) -> str:
             if isinstance(c, str):
                 return c
     return ""
+
+
+class ContextOverflow(RuntimeError):
+    """The prompt didn't fit the model's context window. Carries Medha's own
+    count and limit when it gives them ("The prompt is 4329 tokens; this model
+    accepts 4096"), so the caller can trim by exactly the overflow and retry."""
+    def __init__(self, msg: str, tokens: int = 0, limit: int = 0):
+        super().__init__(msg)
+        self.tokens, self.limit = tokens, limit
+
+
+def _overflow(r) -> "ContextOverflow | None":
+    """A ContextOverflow for this response, if it is one. Medha has said it two
+    ways: HTTP 413 / code context_overflow (older), and HTTP 400 / code
+    context_length_exceeded (current). The second was taken for an ordinary
+    error, so nothing was trimmed and Write failed (20 Dec, 4329 > 4096)."""
+    code = _err_code(r)
+    if r.status_code != 413 and code not in ("context_overflow", "context_length_exceeded"):
+        return None
+    m = re.search(r"prompt is (\d+) tokens?\D+?accepts (\d+)", r.text or "")
+    n, lim = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+    return ContextOverflow(f"Medha returned HTTP {r.status_code}: the prompt is too long — token limit exceeded"
+                           + (f" ({n} tokens; the model accepts {lim})" if m else "") + " (context_overflow)", n, lim)
 
 
 class MedhaDown(RuntimeError):
@@ -198,8 +221,9 @@ class MedhaEngine(InteractiveMixin, GemmaEngine):
             break
         if r.status_code in (401, 403):
             raise RuntimeError("Medha rejected the token (set medha_token)")
-        if r.status_code == 413 or _err_code(r) == "context_overflow":
-            raise RuntimeError("Medha returned HTTP 413: the prompt is too long — token limit exceeded (context_overflow)")
+        ov = _overflow(r)
+        if ov is not None:
+            raise ov
         if not r.ok:
             raise RuntimeError(f"Medha returned HTTP {r.status_code}: {r.text[:160]}")
         try:

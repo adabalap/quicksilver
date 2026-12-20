@@ -362,6 +362,9 @@ class GemmaEngine:
         harmless; a false negative costs the enrichment entirely.
         """
         msg = str(e).lower()
+        # Medha's typed overflow (medha_engine.ContextOverflow), however worded.
+        if getattr(e, "tokens", 0) or "context_overflow" in msg:
+            return True
         if "token" in msg and ("too long" in msg or "exceeding" in msg
                                or "maximum number of tokens" in msg):
             return True
@@ -859,14 +862,39 @@ class GemmaEngine:
         doesn't leak in, unless the caller supplies its own."""
         messages = [{"role": "system", "content": [{"type": "text",
                      "text": system_prompt or "You are a helpful, concise assistant."}]}]
+        self._last_overflow = None
         try:
             return self._generate(messages, prompt, cap=max_tokens)
         except Exception as e:
-            log.error(f"completion error: {e}")
+            # A context overflow is remembered with Medha's numbers, so a caller
+            # with notes to trim (Ask, Write) can shrink by the real overflow and
+            # try again instead of failing.
+            if self._is_token_overflow(e):
+                n, lim = int(getattr(e, "tokens", 0) or 0), int(getattr(e, "limit", 0) or 0)
+                if not n:
+                    m = re.search(r"(\d+)\s*>=?\s*(\d+)", str(e))
+                    n, lim = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+                self._last_overflow = (n, lim)
+                log.warning(f"completion: prompt too long for the model ({e}); trimming the notes and retrying")
+            else:
+                log.error(f"completion error: {e}")
             return ""
 
+    def _shrink_after_overflow(self, shrink: float) -> float:
+        """The next, smaller share of the notes' room after an overflow: by Medha's
+        own ratio (limit / prompt) with a 10% margin when it gave numbers, else 0.7."""
+        n, lim = getattr(self, "_last_overflow", None) or (0, 0)
+        step = (lim / n * 0.9) if n and lim and n > lim else 0.7
+        return shrink * max(0.4, min(0.9, step))
+
+    # Estimates of tokens from characters run low on real notes (4329 counted
+    # against an estimate under 4096, 20 Dec): every note and fixed part is
+    # counted with this margin, and Medha's own count is the backstop.
+    _TOKEN_MARGIN = 1.12
+
     def _fit_ask_context(self, question: str, excerpts: list[dict], extra: str = "",
-                         system: str = ASK_SYSTEM_PROMPT, headroom: int | None = None) -> str:
+                         system: str = ASK_SYSTEM_PROMPT, headroom: int | None = None,
+                         shrink: float = 1.0) -> str:
         """Trim excerpts to fit the context window, using the same measured
         chars-per-token approach _fit_input uses for enrichment, but sized for
         Ask's own small output (a few sentences, not a polished rewrite) —
@@ -876,22 +904,41 @@ class GemmaEngine:
         total = self._max_context
         out_headroom = int(headroom if headroom is not None
                            else self._cfg.get("ask_output_headroom", 350))
+        M = self._TOKEN_MARGIN
         sys_ratio = _chars_per_token(system)
-        sys_tokens = len(system) / sys_ratio
+        sys_tokens = len(system) / sys_ratio * M
         q_ratio = _chars_per_token(question + extra)
-        q_tokens = len(question + extra) / q_ratio
-        room = max(256.0, total - out_headroom - 64 - sys_tokens - q_tokens)
+        q_tokens = len(question + extra) / q_ratio * M
+        room = max(200.0, (total - out_headroom - 64 - sys_tokens - q_tokens)) * shrink
         kept, used = [], 0.0
         for i, ex in enumerate(excerpts, 1):
             # Numbered so the model can cite "[n]" — a small model copies a
             # digit far more reliably than an exact title.
-            block = f"### [{i}] {ex.get('title', 'Untitled')}\n{ex.get('text', '')}\n"
+            head = f"### [{i}] {ex.get('title', 'Untitled')}\n"
+            body = ex.get("text", "") or ""
+            block = f"{head}{body}\n"
             ratio = _chars_per_token(block)
-            tok = len(block) / ratio
-            if used + tok > room and kept:
-                break
+            tok = len(block) / ratio * M
+            left = room - used
+            if tok > left:
+                # Too long for what is left. A note worth reading is trimmed to
+                # fit (head and tail kept: a note's point is often at either end);
+                # the first is always kept, trimmed if it must be -- it used to be
+                # kept WHOLE, so one long note alone could overflow the model.
+                if left < 120 and kept:
+                    break
+                chars = max(200, int(left / M * ratio) - len(head) - 40)
+                if chars >= len(body):
+                    chars = len(body)
+                mark = "\n[…]\n"
+                body = body[: int(chars * 0.7)] + mark + body[-max(0, chars - int(chars * 0.7) - len(mark)):] \
+                    if chars < len(body) else body
+                block = f"{head}{body}\n"
+                tok = len(block) / ratio * M
             kept.append(block)
             used += tok
+            if used >= room:
+                break
         self._ask_kept = len(kept)     # how many numbered notes the model saw
         return "".join(kept)
 
@@ -914,10 +961,16 @@ class GemmaEngine:
         SOURCES: line back into cited note ids. Runs through complete(), so it
         shares the same single-inference-at-a-time discipline as enrich()."""
         hist = self._format_history(history)
-        context = self._fit_ask_context(question, excerpts, extra=hist)
-        prompt = f"{hist}Notes:\n\n{context}\nQuestion: {question}\n"
         cap = int(self._cfg.get("ask_max_tokens", 300))
-        return self.complete(prompt, max_tokens=cap, system_prompt=ASK_SYSTEM_PROMPT)
+        shrink, out = 1.0, ""
+        for _ in range(3):                       # Medha's own count is the backstop
+            context = self._fit_ask_context(question, excerpts, extra=hist, shrink=shrink)
+            prompt = f"{hist}Notes:\n\n{context}\nQuestion: {question}\n"
+            out = self.complete(prompt, max_tokens=cap, system_prompt=ASK_SYSTEM_PROMPT)
+            if out or not getattr(self, "_last_overflow", None):
+                break
+            shrink = self._shrink_after_overflow(shrink)
+        return out
 
     def chat(self, prompt: str, history=None) -> str:
         """A plain prompt to the model — no notes involved."""
@@ -974,12 +1027,33 @@ class GemmaEngine:
         notes in view and the previous section's ending for continuity."""
         sec_tok = int(self._cfg.get("write_section_tokens", 320))
         max_sec = int(self._cfg.get("write_sections_max", 6))
-        ctx = self._fit_ask_context(request, excerpts, system=WRITE_SYSTEM_PROMPT, headroom=sec_tok + 200)
-        base = f"Notes:\n\n{ctx}\nRequest: {request}\n"
-        plan = self.complete(
-            base + "\nPlan the document. First line: TITLE: <a good title>. Then 4 to 6 section "
-                   "headings, one per line, each starting with '- '. Plan only; do not write the sections.",
-            max_tokens=160, system_prompt=WRITE_SYSTEM_PROMPT)
+        wmax = int(self._cfg.get("write_max_tokens", 900))
+        # One base (the notes) serves every step, so it is sized for the largest:
+        # a section's reply plus what each section prompt adds on top of the
+        # notes -- the outline, the previous section's ending, the instruction
+        # (~300 tokens). The old headroom (reply + 200) left too little, and an
+        # overflow failed the whole request.
+        state = {"shrink": 1.0, "base": ""}
+
+        def fit():
+            ctx = self._fit_ask_context(request, excerpts, system=WRITE_SYSTEM_PROMPT,
+                                        headroom=sec_tok + 320, shrink=state["shrink"])
+            state["base"] = f"Notes:\n\n{ctx}\nRequest: {request}\n"
+
+        def run(suffix: str, cap: int) -> str:
+            # If Medha still says the prompt is too long, trim the notes by its
+            # own numbers and try again (twice), for this step and the rest.
+            for _ in range(3):
+                out = self.complete(state["base"] + suffix, max_tokens=cap, system_prompt=WRITE_SYSTEM_PROMPT)
+                if out or not getattr(self, "_last_overflow", None):
+                    return out
+                state["shrink"] = self._shrink_after_overflow(state["shrink"])
+                fit()
+            return ""
+
+        fit()
+        plan = run("\nPlan the document. First line: TITLE: <a good title>. Then 4 to 6 section "
+                   "headings, one per line, each starting with '- '. Plan only; do not write the sections.", 160)
         title, heads = "", []
         for ln in (plan or "").splitlines():
             ln = ln.strip()
@@ -993,18 +1067,16 @@ class GemmaEngine:
                     heads.append(h)
         heads = heads[:max_sec]
         if len(heads) < 2:                       # planning failed — one straight pass
-            out = self.complete(base + "\nWrite the complete document now, with a title and short headed sections.",
-                                max_tokens=int(self._cfg.get("write_max_tokens", 900)),
-                                system_prompt=WRITE_SYSTEM_PROMPT)
+            if not (plan or "").strip() and getattr(self, "_last_overflow", None):
+                return ""                        # even the trimmed notes won't fit; say so, don't loop
+            out = run("\nWrite the complete document now, with a title and short headed sections.", wmax)
             return (out or "").strip()
         outline = "\n".join(f"- {h}" for h in heads)
         parts, tail = [f"# {title}" if title else ""], ""
         for h in heads:
             cont = f"The previous section ended: \"…{tail}\"\n\n" if tail else ""
-            sec = self.complete(
-                base + f"\nOutline:\n{outline}\n\n{cont}Now write ONLY the section titled \"{h}\": about "
-                       "120-180 words, no heading line, citing notes as [n].",
-                max_tokens=sec_tok, system_prompt=WRITE_SYSTEM_PROMPT)
+            sec = run(f"\nOutline:\n{outline}\n\n{cont}Now write ONLY the section titled \"{h}\": about "
+                      "120-180 words, no heading line, citing notes as [n].", sec_tok)
             sec = re.sub(r"(?m)^#+\s.*$", "", (sec or "")).strip()
             if not sec:
                 continue
