@@ -430,7 +430,11 @@ try:
         txt = body.inner_text()
         check("APPROVED" not in txt.upper().split("TASK")[0] and body.locator(".stpill.approved").count() == 0,
               "no 'Approved' pipeline label on an ordinary note")
-        check("id:" not in txt and "rv1" not in txt, "no internal id printed for a person to read")
+        # The id is wanted (it names the note in the agent's log and the CLI), but
+        # once, quietly, in the footer under the dates -- not in the note's text.
+        txt_wo = txt.replace(body.locator(".meta .nid").inner_text(), "") if body.locator(".meta .nid").count() else txt
+        check(body.locator(".meta .nid").count() == 1 and "rv1" not in txt_wo,
+              "the id appears once, in the footer, and nowhere else in the note")
         long = "Kitchen renovation. " + "We need to pick tiles, confirm the plumber, and book the electrician. " * 6
         c.execute("UPDATE notes SET body=? WHERE id='rv1'", (long,)); c.commit()
         pg.evaluate("openDetail('rv1')"); pg.wait_for_timeout(1200)

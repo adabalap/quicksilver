@@ -24,6 +24,14 @@ document.addEventListener("click", async e=>{
   if (t.closest("#modalCancel") || t.closest("#modalScrim")){ _closeModal(null); return; }
   // Copy button lives INSIDE the tap-to-edit note surface — handle it first
   // and stop here, or the tap bubbles to #noteRead and opens the editor.
+  const nidb = t.closest(".nid[data-nid]");
+  if (nidb){
+    e.stopPropagation();
+    try { await navigator.clipboard.writeText(nidb.dataset.nid);
+      const orig = nidb.textContent; nidb.textContent = "✓ Copied";
+      setTimeout(()=>{ nidb.textContent = orig; }, 1400);
+    } catch(err){ toast("Copy failed","err"); }
+    return; }
   const cc = t.closest(".codecopy[data-code]");
   if (cc){
     e.stopPropagation();

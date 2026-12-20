@@ -100,6 +100,15 @@ with sync_playwright() as pw:
               and not re.search(r"[\U0001F300-\U0001FAFF\u270F\u2728]", acts), acts)
         det = pg.locator("#detExpand").inner_text().lower() if pg.locator("#detExpand").count() else "details"
         check("'Details' is said once in its row", det.count("details") == 1, det)
+        nid = pg.locator("#dBody .meta .nid")
+        cur_id = pg.evaluate("S.cur && S.cur.id")
+        check("the note id is shown under the dates (it went missing in the Dec rewrite)",
+              nid.count() == 1 and cur_id and cur_id in nid.inner_text(), nid.inner_text() if nid.count() else "none")
+        pg.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        nid.click(); pg.wait_for_timeout(250)
+        copied = pg.evaluate("navigator.clipboard.readText().catch(()=>'')")
+        check("tapping it copies the id, and the note stays in reading view",
+              copied == cur_id and pg.locator("#dBody .meta .nid").count() == 1, f"{copied!r} vs {cur_id!r}")
         if SHOTS: pg.screenshot(path=os.path.join(SHOTS, "detail-light.png"))
         check("nothing was fetched from another site", not external, str(external[:3]))
         pg.close()

@@ -299,8 +299,11 @@ function renderDetail(n){
     <div class="hl-cap">Select any text in the note to highlight it</div>`;
 
   const _when = t => new Date(t).toLocaleString([], {day:"numeric", month:"short", year:"numeric", hour:"numeric", minute:"2-digit"});
+  // The note's id stays visible (and copies on tap): it is how a note is named
+  // in the agent's log, the CLI (brief-check, relations) and links.
   h += `<div class="meta">Created ${esc(_when(n.created_at))}${n.updated_at && n.updated_at !== n.created_at
-    ? ` · edited ${esc(_when(n.updated_at))}` : ""}</div>`;
+    ? ` · edited ${esc(_when(n.updated_at))}` : ""}<br/><button class="nid" data-nid="${esc(n.id)}"
+    aria-label="Copy note id ${esc(n.id)}">id ${esc(n.id)}</button></div>`;
   $("dBody").innerHTML = h;
   $("ctaBar").style.display = fresh ? "block" : "none";
   $("ctaBtn").textContent = verbatim ? "✓ Approve note" : "Review suggestion";

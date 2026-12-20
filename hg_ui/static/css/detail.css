@@ -255,3 +255,8 @@
   color:var(--violet);font-family:var(--fm);font-size:11.5px;font-weight:700;
   cursor:pointer;transition:background .15s}
 .rev-restore:active{background:rgba(108,92,231,.16)}
+
+/* The note id under the dates: quiet, monospace, copies on tap (44px target height via padding). */
+.meta .nid{font:inherit;color:var(--mut);background:none;border:0;padding:8px 0;margin:-6px 0;cursor:pointer;
+  text-decoration:underline dotted;text-underline-offset:3px}
+.meta .nid:focus-visible{outline:2px solid var(--acc,currentColor);outline-offset:2px;border-radius:4px}
