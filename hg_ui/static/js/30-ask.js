@@ -218,6 +218,12 @@ document.addEventListener("click", e=>{
   const a = e.target.closest("[data-asp-add]");
   if (a){ const t = a.dataset.aspAdd; if (!S.askScope.tags.includes(t)) S.askScope.tags.push(t);
     $("aspIn").value = S.askScope.tags.join(", "); scopePreview(); return; }
+  // The menu's "Draft from tags": straight to Write, at the tag box.
+  if (e.target.closest("#draftTagsItem")){
+    closeMenu(); setAskMode(true); setAskKind("write"); showAskHint();
+    setTimeout(()=>{ const i = $("aspIn"); if (i){ i.scrollIntoView({block:"center"}); i.focus(); } }, 60);
+    return;
+  }
   if (e.target.closest("#aspGo") && !$("aspGo").disabled){
     askQuestion($("srchIn").value, false, { tags: S.askScope.tags.slice(), match: S.askScope.match });
   }
