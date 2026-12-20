@@ -39,9 +39,32 @@ else
 fi
 
 is_running() { [ -f "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; }
+# Set by `run`: a supervisor (runit's sv on the Termux host) owns the process,
+# so start/stop/restart here would fight it. See ops/termux/README.md.
+SUPERVISED="$RUN/hg_agent.supervised"
+supervised() { is_running && [ -f "$SUPERVISED" ] && [ "$(cat "$SUPERVISED")" = "$(cat "$PID")" ]; }
+sv_hint() {
+  echo "hg_agent is supervised by runit (pid $(cat "$PID")). From the Termux host:"
+  echo "  sv restart hg_agent     sv down hg_agent     sv up hg_agent     sv status hg_agent"
+}
 
 case "${1:-}" in
+  run)
+    # FOREGROUND, for a supervisor: runit's ./run script execs this, and the
+    # process it supervises IS the app (exec keeps the pid), so a crash is
+    # noticed and restarted, and sv down/up/restart act on the app itself.
+    # Output still goes to the usual log, so `hg_agent logs` works as before.
+    if is_running && ! supervised; then
+      echo "Taking over from an unsupervised hg_agent (pid $(cat "$PID"))"
+      kill "$(cat "$PID")" 2>/dev/null; sleep 1
+    fi
+    echo $$ > "$PID"; echo $$ > "$SUPERVISED"
+    cd "$DIR"
+    echo "--- $(date '+%F %T') hg_agent starting under a supervisor (python: $PY)" >> "$LOG"
+    exec "$PY" app.py --config "$CONFIG" run >> "$LOG" 2>&1
+    ;;
   start)
+    if supervised; then sv_hint; exit 0; fi
     if is_running; then echo "hg_agent already running (pid $(cat "$PID"))"; exit 0; fi
     echo "Starting hg_agent (config: $CONFIG)"
     echo "  python: $PY"
@@ -53,12 +76,16 @@ case "${1:-}" in
     else echo "FAILED — check $LOG"; tail -8 "$LOG"; rm -f "$PID"; exit 1; fi
     ;;
   stop)
+    if supervised; then sv_hint; exit 0; fi
     if is_running; then kill "$(cat "$PID")" && rm -f "$PID" && echo "hg_agent stopped"
     else echo "hg_agent not running"; rm -f "$PID"; fi
     ;;
-  restart) "$0" stop; sleep 1; "$0" start ;;
+  restart)
+    if supervised; then sv_hint; exit 0; fi
+    "$0" stop; sleep 1; "$0" start ;;
   status)
-    if is_running; then echo "hg_agent running (pid $(cat "$PID"))"
+    if supervised; then echo "hg_agent running under runit (pid $(cat "$PID"))"
+    elif is_running; then echo "hg_agent running (pid $(cat "$PID"))"
     else echo "hg_agent not running"; fi
     ;;
   logs) tail -f "$LOG" ;;
@@ -94,7 +121,7 @@ case "${1:-}" in
     echo "=== Session-focused probe ==="
     exec "$PY" bin/litert_probe2.py
     ;;
-  *) echo "Usage: hg_agent {start|stop|restart|status|logs|calendar-auth|relations|probe}"
+  *) echo "Usage: hg_agent {start|stop|restart|status|logs|run|calendar-auth|relations|probe}"
      echo "  calendar-auth [--headless]   authorize Google Calendar (use --headless on Android)"
      echo "  relations [--top N]          diagnose note similarity scores vs thresholds"
      echo "  backfill-embeddings          store embeddings for notes that lack one"

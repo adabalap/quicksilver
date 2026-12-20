@@ -23,9 +23,32 @@ else
 fi
 
 is_running() { [ -f "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; }
+# Set by `run`: a supervisor (runit's sv on the Termux host) owns the process,
+# so start/stop/restart here would fight it. See ops/termux/README.md.
+SUPERVISED="$RUN/hg_ui.supervised"
+supervised() { is_running && [ -f "$SUPERVISED" ] && [ "$(cat "$SUPERVISED")" = "$(cat "$PID")" ]; }
+sv_hint() {
+  echo "hg_ui is supervised by runit (pid $(cat "$PID")). From the Termux host:"
+  echo "  sv restart hg_ui     sv down hg_ui     sv up hg_ui     sv status hg_ui"
+}
 
 case "${1:-}" in
+  run)
+    # FOREGROUND, for a supervisor: runit's ./run script execs this, and the
+    # process it supervises IS the app (exec keeps the pid), so a crash is
+    # noticed and restarted, and sv down/up/restart act on the app itself.
+    # Output still goes to the usual log, so `hg_ui logs` works as before.
+    if is_running && ! supervised; then
+      echo "Taking over from an unsupervised hg_ui (pid $(cat "$PID"))"
+      kill "$(cat "$PID")" 2>/dev/null; sleep 1
+    fi
+    echo $$ > "$PID"; echo $$ > "$SUPERVISED"
+    cd "$DIR"
+    echo "--- $(date '+%F %T') hg_ui starting under a supervisor (python: $PY)" >> "$LOG"
+    exec "$PY" app.py >> "$LOG" 2>&1
+    ;;
   start)
+    if supervised; then sv_hint; exit 0; fi
     if is_running; then echo "hg_ui already running (pid $(cat "$PID"))"; exit 0; fi
     echo "Starting hg_ui on http://$QS_HOST:$QS_PORT (db: $QS_DB)"
     echo "  python: $PY"
@@ -37,15 +60,19 @@ case "${1:-}" in
     else echo "FAILED — check $LOG"; tail -8 "$LOG"; rm -f "$PID"; exit 1; fi
     ;;
   stop)
+    if supervised; then sv_hint; exit 0; fi
     if is_running; then kill "$(cat "$PID")" && rm -f "$PID" && echo "hg_ui stopped"
     else echo "hg_ui not running"; rm -f "$PID"; fi
     ;;
-  restart) "$0" stop; sleep 1; "$0" start ;;
+  restart)
+    if supervised; then sv_hint; exit 0; fi
+    "$0" stop; sleep 1; "$0" start ;;
   status)
-    if is_running; then echo "hg_ui running (pid $(cat "$PID"))"
+    if supervised; then echo "hg_ui running under runit (pid $(cat "$PID"))"
+    elif is_running; then echo "hg_ui running (pid $(cat "$PID"))"
     else echo "hg_ui not running"; fi
     ;;
   logs) tail -f "$LOG" ;;
   backup|restore|clear|dedupe|import-keep) cd "$DIR"; cmd="$1"; shift; exec "$PY" app.py "$cmd" "$@" ;;
-  *) echo "Usage: hg_ui {start|stop|restart|status|logs|backup [dest]|restore <file>|clear [--yes]|dedupe|import-keep <takeout.zip> [flags]}"; exit 1 ;;
+  *) echo "Usage: hg_ui {start|stop|restart|status|logs|run|backup [dest]|restore <file>|clear [--yes]|dedupe|import-keep <takeout.zip> [flags]}"; exit 1 ;;
 esac
