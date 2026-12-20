@@ -1,0 +1,77 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   Material 3 type, so the app reads like the phone it runs on (1.6.15).
+
+   The face is the platform's (base.css --fs: Roboto on Android, Samsung's on
+   One UI, San Francisco on iOS). This layer gives each element its Material 3
+   ROLE -- size, line height, weight, tracking -- in sentence case: Material
+   never shouts labels in capitals or sets UI in monospace. Monospace stays for
+   code and ids only (--fcode).
+
+   Loaded after polish.css and before themes.css, so a card theme can still
+   dress cards its own way. Roles, from m3.material.io/styles/typography:
+
+     headline-s 24/32 400   page titles (Actions, Reminders…)
+     title-l    22/28 400   top app bar title (a note's title)
+     title-m    16/24 500   card titles, setting names that act as headings
+     title-s    14/20 500   section headers (Note, Appearance, Filter…), in primary
+     body-l     16/24 400   setting names, menu stats' numbers' companions
+     body-m     14/20 400   card text, descriptions
+     body-s     12/16 400   meta: dates, "now", counts
+     label-l    14/20 500   buttons, segmented choices, drawer items, chips
+     label-m    12/16 500   bottom navigation, small action labels, pills
+   ═══════════════════════════════════════════════════════════════════════════ */
+:root{
+  --m3-headline-s:400 24px/32px var(--fs);
+  --m3-title-l:400 22px/28px var(--fs);
+  --m3-title-m:500 16px/24px var(--fs);
+  --m3-title-s:500 14px/20px var(--fs);
+  --m3-body-l:400 16px/24px var(--fs);
+  --m3-body-m:400 14px/20px var(--fs);
+  --m3-body-s:400 12px/16px var(--fs);
+  --m3-label-l:500 14px/20px var(--fs);
+  --m3-label-m:500 12px/16px var(--fs);
+}
+body{font-family:var(--fs);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+
+/* Bars and page titles */
+.sh-t{font:var(--m3-title-l);letter-spacing:0}
+.p-title{font:var(--m3-headline-s);letter-spacing:0}
+
+/* Section headers: title-s, sentence case, in the primary colour */
+.sect,.set-glabel,.mlbl,.cal-grp-h,.sheet-grp-h,.fl-sec,.hs-t,.ask-refs-h,.att-tx-h,.dtile-l,.sug-l,.sug-sl,.wk-eye,.ai-tog-lab{
+  font:var(--m3-title-s);letter-spacing:.1px;text-transform:none}
+.sect,.set-glabel,.mlbl,.cal-grp-h,.sheet-grp-h,.fl-sec{color:var(--violet)}
+/* Sentence case without capitals: labels that were stored lower-case and only
+   ever shown through text-transform (an Actions group's "travel") still begin
+   with a capital. */
+.sect::first-letter,.set-glabel::first-letter,.mlbl::first-letter,.fl-sec::first-letter,.hs-t::first-letter,
+.ask-refs-h::first-letter,.att-tx-h::first-letter,.dtile-l::first-letter,.mstat-l::first-letter,.stpill::first-letter,
+.acat::first-letter,.detRow-sub::first-letter,.sheet-grp-h::first-letter{text-transform:uppercase}
+
+/* Cards in the feed */
+.c-title{font:var(--m3-title-m);letter-spacing:.15px}
+.c-body{font:var(--m3-body-m);letter-spacing:.25px}
+.c-foot{font:var(--m3-body-s);letter-spacing:.4px}
+.c-foot .c-tag{font-weight:500}
+
+/* Settings */
+.set-t{font:var(--m3-body-l);letter-spacing:.5px;color:var(--ink)}
+.set-d{font:var(--m3-body-m);letter-spacing:.25px;color:var(--ink2)}
+.set-seg-b,.swb{font:var(--m3-label-l);letter-spacing:.1px}
+
+/* Drawer */
+.mitem{font:var(--m3-label-l);letter-spacing:.1px}
+.mstat-v{font:var(--m3-headline-s)}
+.mstat-l{font:var(--m3-label-m);letter-spacing:.5px;color:var(--mut)}
+.mfoot{font:var(--m3-body-s);letter-spacing:.4px}
+
+/* Bottom navigation, actions, pills, chips, meta */
+.nitem{font:var(--m3-label-m);letter-spacing:.5px}
+.act-ic-l{font:var(--m3-label-m);letter-spacing:.5px}
+.stpill,.pill,.chip,.acat{font-weight:500;letter-spacing:.5px}
+.tag{font:var(--m3-label-l);letter-spacing:.1px}
+.meta,.stcap,.dmeta,.detRow-sub,.rel-s{font:var(--m3-body-s);letter-spacing:.4px}
+.dmore summary{font:var(--m3-label-l);letter-spacing:.1px}
+
+/* Inputs read at body-large, the size that also stops the browser zooming on focus */
+input,textarea,select{letter-spacing:.15px}

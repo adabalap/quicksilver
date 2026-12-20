@@ -9,7 +9,7 @@
 /* Undo affordance inside a toast. Dismissals are remembered permanently, so a
    mis-tap needs an immediate way back — this is that escape hatch. */
 .toast-act{appearance:none;border:none;background:rgba(255,255,255,.22);
-  color:#fff;font-family:inherit;font-size:12.5px;font-weight:800;cursor:pointer;
+  color:#fff;font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer;
   padding:6px 12px;border-radius:9px;flex:none;letter-spacing:.02em}
 .toast-act:active{background:rgba(255,255,255,.34)}
 @keyframes tin{from{transform:translateY(-10px);opacity:0}to{transform:none;opacity:1}}
@@ -42,10 +42,10 @@
 .dtile:active{transform:scale(.96)}
 .dtile:hover{border-color:var(--line2);box-shadow:0 4px 14px -8px rgba(20,20,40,.22)}
 .dtile-i{font-size:16px;line-height:1;margin-bottom:4px}
-.dtile-n{font-size:21px;font-weight:800;line-height:1.05;color:var(--ink);
+.dtile-n{font-size:21px;font-weight:700;line-height:1.05;color:var(--ink);
   font-variant-numeric:tabular-nums}
-.dtile-l{font-family:var(--fm);font-size:11px;font-weight:700;color:var(--mut);
-  letter-spacing:.03em;text-transform:uppercase;line-height:1.25}
+.dtile-l{font-family:var(--fm);font-size:12px;font-weight:700;color:var(--mut);
+  line-height:1.25}
 /* Tone: accent = there's something to do; warn = needs attention. Colour is a
    hint, never the only signal — the number and label carry the meaning. */
 .dtile.accent{border-color:color-mix(in srgb,var(--violet) 30%,var(--line))}
@@ -58,22 +58,22 @@
 .drow-i{width:32px;height:32px;border-radius:10px;display:flex;align-items:center;
   justify-content:center;font-size:16px;flex-shrink:0}
 .drow-t{flex:1;font-size:14px;font-weight:600}
-.drow-v{font-family:var(--fm);font-size:15px;font-weight:800;color:var(--violet)}
+.drow-v{font-family:var(--fm);font-size:15px;font-weight:700;color:var(--violet)}
 /* calendar events in detail */
 .cal-item{display:flex;align-items:center;gap:11px;padding:11px 13px;border-radius:12px;
   border:1px solid var(--line);margin-bottom:8px;background:var(--soft)}
 .cal-i{font-size:17px;flex-shrink:0}
 .cal-t{flex:1;font-size:13.5px;font-weight:600}
-.cal-when{font-family:var(--fm);font-size:11px;color:var(--mut)}
-.cal-grp-h{font-family:var(--fm);font-size:11px;font-weight:700;letter-spacing:.08em;
-  text-transform:uppercase;color:var(--mut);margin:4px 4px 7px;display:flex;align-items:center;gap:8px}
+.cal-when{font-family:var(--fm);font-size:12px;color:var(--mut)}
+.cal-grp-h{font-family:var(--fm);font-size:12px;font-weight:700;
+  color:var(--mut);margin:4px 4px 7px;display:flex;align-items:center;gap:8px}
 .cal-grp-h::after{content:"";flex:1;height:1px;background:var(--line)}
 /* collapsible action groups */
 .agroup-h{display:flex;align-items:center;gap:8px;cursor:pointer;padding:2px 0;margin-bottom:8px}
 .agroup-chev{width:15px;height:15px;color:var(--mut);transition:transform .18s}
 .agroup.closed .agroup-chev{transform:rotate(-90deg)}
 .agroup.closed .alist{display:none}
-.agroup-count{font-family:var(--fm);font-size:11px;color:var(--mut);
+.agroup-count{font-family:var(--fm);font-size:12px;color:var(--mut);
   background:var(--line);padding:1px 7px;border-radius:9px}
 .spinner{width:20px;height:20px;border-radius:50%;border:2.5px solid var(--line);
   border-top-color:var(--violet);animation:spin .7s linear infinite;margin:22px auto}

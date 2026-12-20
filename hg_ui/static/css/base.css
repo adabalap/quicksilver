@@ -4,7 +4,12 @@
   --line:#ececf1; --line2:#dcdae6;
   --violet:#6C5CE7; --teal:#2f9e77; --amber:#e8964a; --pink:#e0447e; --rose:#e05252;
   --prism:linear-gradient(135deg,#6C5CE7,#00B4D8 45%,#43AA8B 72%,#F72585);
-  --fd:'Plus Jakarta Sans','Noto Sans Telugu',sans-serif; --fb:system-ui,-apple-system,Roboto,'Noto Sans Telugu','Segoe UI',sans-serif; --fm:'JetBrains Mono','Noto Sans Telugu',monospace;
+  --fs:system-ui,-apple-system,Roboto,'Noto Sans Telugu','Segoe UI',sans-serif;
+  /* Material 3: the platform face for everything (Roboto on Android, Samsung's on One UI).
+     --fd headings, --fb body and --fm labels are all the phone font now; only code and
+     ids keep a monospace (--fcode). The names stay so every rule follows. */
+  --fd:var(--fs); --fb:var(--fs); --fm:var(--fs);
+  --fcode:'JetBrains Mono','Noto Sans Telugu',monospace;
   --nav:60px; --sb:env(safe-area-inset-bottom,0px);
   --rail:290px;   /* desktop sidebar width; 0 when collapsed (body.rail-off) */
   --sh:0 1px 2px rgba(29,26,38,.05); --sh2:0 10px 32px rgba(29,26,38,.12);
@@ -75,7 +80,7 @@ input,textarea{font-family:inherit}
   justify-content:center;color:var(--ink2);flex-shrink:0;transition:background .12s}
 .ibtn:active{background:var(--line)}
 .ibtn svg{width:20px;height:20px}
-.wordmark{font-size:18px;font-weight:800;letter-spacing:-.01em;flex:1;min-width:0;
+.wordmark{font-size:18px;font-weight:700;letter-spacing:-.01em;flex:1;min-width:0;
   white-space:nowrap;overflow:hidden}
 .srch{display:flex;align-items:center;gap:8px;background:#f5f5f9;border:1px solid var(--line);
   border-radius:20px;padding:7px 12px;flex:1;max-width:0;overflow:hidden;opacity:0;
@@ -118,7 +123,7 @@ input,textarea{font-family:inherit}
 #filtBtn{margin-left:auto;position:relative}
 #filtDot{display:none;position:absolute;top:5px;right:7px;width:7px;height:7px;border-radius:50%;background:var(--violet)}
 #filtBtn.act #filtDot{display:block}
-.fl-sec{font:700 11px var(--fm);letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin:16px 0 8px}
+.fl-sec{font:700 12px var(--fm);color:var(--mut);margin:16px 0 8px}
 .fl-chips{display:flex;flex-wrap:wrap;gap:7px}
 .fl-chips button,.fl-saved button.fs-go{border:1px solid var(--line);background:var(--card);color:var(--ink2);border-radius:999px;
   padding:7px 13px;font:600 13px var(--fb);cursor:pointer}
@@ -143,7 +148,7 @@ input,textarea{font-family:inherit}
 .dup-n{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px}
 .dup-n b{display:block;font:700 14px var(--fd);margin-bottom:3px}
 .dup-n p{margin:0 0 6px;color:var(--mut);font-size:12.5px;line-height:1.4;overflow-wrap:anywhere}
-.dup-n small{color:var(--mut);font:500 11px var(--fm)}
+.dup-n small{color:var(--mut);font:500 12px var(--fm)}
 .story-cta{display:block;width:100%;margin:10px 0 2px;border:1px dashed color-mix(in srgb,var(--violet) 55%,transparent);
   background:color-mix(in srgb,var(--violet) 7%,var(--card));color:var(--violet);border-radius:14px;padding:12px;font:700 14px var(--fb);cursor:pointer}
 .st-thumbs{display:flex;gap:8px;overflow-x:auto;margin-bottom:12px}

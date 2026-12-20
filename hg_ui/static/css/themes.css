@@ -72,7 +72,7 @@ html[data-nt="cartoon"] .card::after{
   content:"";position:absolute;right:10px;bottom:9px;width:30px;height:30px;pointer-events:none;
   background:var(--nt-sticker) no-repeat center/contain;transform:rotate(7deg);opacity:.5}
 html[data-nt="cartoon"] .card .c-foot{padding-right:52px;min-height:30px;flex-wrap:wrap}
-html[data-nt="cartoon"] .card .c-title{font-weight:800;letter-spacing:-.01em;color:var(--nt-ink,inherit)}
+html[data-nt="cartoon"] .card .c-title{font-weight:700;letter-spacing:-.01em;color:var(--nt-ink,inherit)}
 html[data-nt="cartoon"] .card .c-body{color:var(--nt-text,inherit)}
 /* Checklist rows are body copy too. They read --ink2/--mut, which are global
    tokens, so on a cartoon card they stayed near-black while the prose beside

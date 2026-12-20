@@ -259,11 +259,11 @@ function renderConnections(){
     return `<div class="clu"><div class="clu-h">
       <div class="clu-i" style="background:${c}">${i+1}</div>
       <div class="clu-t">${esc(noteTitle(m[0]))}</div>
-      <span style="font-family:var(--fm);font-size:10px;color:var(--mut)">${m.length} notes</span></div>
+      <span style="font-family:var(--fm);font-size:12px;color:var(--mut)">${m.length} notes</span></div>
       ${shown.map(n=>`<div class="clu-n" data-id="${esc(n.id)}">
         <div class="clu-d" style="background:${c}"></div>
         <div class="clu-nt">${esc(noteTitle(n))}</div>
-        <span style="font-family:var(--fm);font-size:9.5px;color:var(--mut)">${relTime(n.updated_at)}</span>
+        <span style="font-family:var(--fm);font-size:12px;color:var(--mut)">${relTime(n.updated_at)}</span>
       </div>`).join("")}
       ${folded ? `<button class="clu-more" data-idx="${i}">${expanded
           ? "Show less" : `Show ${m.length - CLU_FOLD} more`}</button>` : ""}

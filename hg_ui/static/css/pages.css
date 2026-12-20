@@ -1,15 +1,15 @@
 /* ═══ Pages (actions / connections) ═══ */
 .page{padding:16px}
 .p-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}
-.p-title{font-size:22px;font-weight:800;flex:1}
+.p-title{font-size:22px;font-weight:700;flex:1}
 .p-sub{font-size:13px;font-weight:600;color:var(--violet);margin-left:8px;
   font-family:var(--fm)}
-.pill{font-family:var(--fm);font-size:11px;font-weight:700;padding:4px 12px;border-radius:14px}
+.pill{font-family:var(--fm);font-size:12px;font-weight:700;padding:4px 12px;border-radius:14px}
 .pill.pink{background:#fde9f1;color:var(--pink)}
-.sect{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.09em;
+.sect{font-size:12px;font-weight:700;
   color:var(--mut);font-family:var(--fm);margin:20px 0 9px;display:flex;align-items:center;gap:10px}
 .sect::after{content:'';flex:1;height:1px;background:var(--line)}
-.sect-n{font-family:var(--fm);font-size:11px;font-weight:700;color:var(--violet);
+.sect-n{font-family:var(--fm);font-size:12px;font-weight:700;color:var(--violet);
   background:color-mix(in srgb,var(--violet) 12%,transparent);
   padding:1px 7px;border-radius:9px;letter-spacing:0}
 .rel-more{appearance:none;cursor:pointer;width:100%;margin-top:7px;padding:9px;
@@ -26,8 +26,8 @@
 .aitem.done .acheck{background:var(--teal);border-color:var(--teal)}
 .atext{font-size:14px;line-height:1.5;flex:1}
 .acat{display:inline-block;margin-left:7px;padding:1px 7px;border-radius:9px;
-  font-family:var(--fd);font-size:11px;font-weight:700;letter-spacing:.03em;
-  text-transform:uppercase;vertical-align:middle}
+  font-family:var(--fd);font-size:11px;font-weight:700;
+  vertical-align:middle}
 .acat-work{background:color-mix(in srgb,var(--violet) 15%,transparent);color:var(--violet)}
 .acat-personal{background:color-mix(in srgb,var(--teal) 16%,transparent);color:var(--teal)}
 .ablock{font-family:var(--fd);font-size:11px;color:var(--amber);margin-top:2px}
@@ -58,7 +58,7 @@
              color .18s ease, box-shadow .22s cubic-bezier(.2,0,0,1),
              transform .12s cubic-bezier(.2,0,0,1)}
 .seg-b.on{background:var(--card);color:var(--violet);box-shadow:var(--sh);
-  font-weight:800}
+  font-weight:700}
 /* Press feedback on the segment you're touching, not the whole strip. */
 .seg-b:active{transform:scale(.94)}
 .seg-b:not(.on):active{background:color-mix(in srgb,var(--violet) 7%,transparent)}
@@ -83,11 +83,11 @@
 .alink{appearance:none;border:none;background:none;cursor:pointer;padding:0;
   font-size:13px;font-weight:700;color:var(--violet);text-decoration:underline}
 .aitem.done .atext{opacity:.4;text-decoration:line-through}
-.asrc{font-size:11px;color:var(--violet);font-family:var(--fm);margin-top:3px;font-weight:600}
+.asrc{font-size:12px;color:var(--violet);font-family:var(--fm);margin-top:3px;font-weight:600}
 .clu{border:1px solid var(--line);border-radius:16px;overflow:hidden;margin-bottom:12px}
 .clu-h{padding:11px 14px;display:flex;align-items:center;gap:10px;background:var(--soft);
   border-bottom:1px solid var(--line)}
-.clu-i{width:24px;height:24px;border-radius:50%;color:#fff;font-size:11px;font-weight:800;
+.clu-i{width:24px;height:24px;border-radius:50%;color:#fff;font-size:12px;font-weight:700;
   font-family:var(--fm);display:flex;align-items:center;justify-content:center}
 .clu-t{font-size:13.5px;font-weight:700;flex:1}
 .clu-n{display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer;
@@ -139,7 +139,7 @@
   gap:2px;color:var(--mut);font-size:11px;font-weight:600;padding-top:6px;position:relative}
 .nitem.on{color:var(--ink)}
 .nitem svg{width:22px;height:22px}
-.nbadge{position:absolute;top:5px;margin-left:24px;color:#fff;font-size:11px;font-weight:700;
+.nbadge{position:absolute;top:5px;margin-left:24px;color:#fff;font-size:12px;font-weight:700;
   border-radius:9px;padding:1px 5px;font-family:var(--fm)}
 .fab{position:fixed;bottom:calc(var(--nav) + var(--sb) + 16px);right:16px;z-index:60;
   width:56px;height:56px;border-radius:50%;background:var(--prism);color:#fff;
@@ -154,7 +154,7 @@
   border:1px solid var(--line);background:var(--card);color:var(--ink2);border-radius:999px;
   padding:6px 11px;font:600 12px var(--fb);white-space:nowrap}
 .g-chip i{width:8px;height:8px;border-radius:50%;background:var(--c,var(--mut))}
-.g-chip b{font:700 11px var(--fm);color:var(--mut)}
+.g-chip b{font:700 12px var(--fm);color:var(--mut)}
 .g-chip.on{background:color-mix(in srgb,var(--violet) 12%,var(--card));color:var(--violet);
   border-color:color-mix(in srgb,var(--violet) 45%,transparent)}
 .g-chip.off{opacity:.62}

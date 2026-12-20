@@ -594,7 +594,7 @@ async function showErrors(){
         <div style="flex:1;min-width:0">
           <div style="font-family:var(--fb);font-size:14px;font-weight:600;color:var(--ink);
             white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(e.title)}</div>
-          <div style="font-family:var(--fm);font-size:11px;color:var(--mut)">${esc(e.reason)}</div>
+          <div style="font-family:var(--fm);font-size:12px;color:var(--mut)">${esc(e.reason)}</div>
         </div>
         <button class="ghost" data-retry="${esc(e.id)}" style="flex-shrink:0;padding:7px 13px">Retry</button>
         <button class="ghost" data-err-dismiss="${esc(e.id)}" aria-label="Dismiss this error"
@@ -665,7 +665,7 @@ async function loadBrief(){
         <div style="font-family:var(--fb);font-size:13.5px;line-height:1.55;color:var(--ink)">${esc(b.focus)}</div></div>`;
       if ((b.bullets||[]).length) body += `<div style="display:flex;flex-direction:column;gap:7px">`
         + b.bullets.map(x=>`<div style="display:flex;gap:8px;align-items:flex-start">
-          <span style="color:var(--violet);font-weight:800;line-height:1.5">·</span>
+          <span style="color:var(--violet);font-weight:700;line-height:1.5">·</span>
           <span style="font-family:var(--fb);font-size:13.5px;line-height:1.55;color:var(--ink2)">${esc(x)}</span></div>`).join("")
         + `</div>`;
     } else {
@@ -675,9 +675,9 @@ async function loadBrief(){
       background:var(--prism-soft, #f3f0fc);border:1px solid var(--line)">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
         <span class="drow-ic">${svgIcon("note",18)}</span>
-        <span style="font-family:var(--fm);font-size:11px;font-weight:800;letter-spacing:.06em;
-          text-transform:uppercase;color:var(--violet);flex:1">Your daily brief</span>
-        <span style="font-family:var(--fm);font-size:11px;color:var(--mut);margin-right:8px;flex-shrink:0">${when}</span>
+        <span style="font-family:var(--fm);font-size:12px;font-weight:500;
+          color:var(--violet);flex:1">Your daily brief</span>
+        <span style="font-family:var(--fm);font-size:12px;color:var(--mut);margin-right:8px;flex-shrink:0">${when}</span>
         <button id="briefGen" class="brief-refresh" aria-label="Refresh brief">↻</button>
       </div>
       ${body}
@@ -807,7 +807,7 @@ async function loadPulseCalendar(){
       + section("Tomorrow", buckets.tomorrow)
       + section("Upcoming", buckets.upcoming)
       + section("Someday", buckets.someday)
-      + `<div style="font-family:var(--fm);font-size:11px;color:var(--mut);padding:2px 4px 4px">Tap to open the note · manage in Google Calendar</div>`;
+      + `<div style="font-family:var(--fm);font-size:12px;color:var(--mut);padding:2px 4px 4px">Tap to open the note · manage in Google Calendar</div>`;
   } catch(e){ slot.innerHTML = ""; }
 }
 function dRow(icon, label, val, flag, nav){

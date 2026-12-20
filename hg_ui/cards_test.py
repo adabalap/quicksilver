@@ -48,10 +48,10 @@ check("the page asks nothing of Google's font servers", "googleapis" not in html
 css = cl.get("/css/fonts.css").get_data(as_text=True)
 files = re.findall(r"url\((/fonts/[^)]+)\)", css)
 check(f"every font the stylesheet names is served ({len(files)} files)",
-      len(files) >= 8 and all(cl.get(f).status_code == 200 for f in files))
+      len(files) >= 6 and all(cl.get(f).status_code == 200 for f in files))
 fams = set(re.findall(r"font-family: '([^']+)'", css))
 base = open(os.path.join(here, "static", "css", "base.css")).read()
-check("…under the family names the app's styles use", {"Plus Jakarta Sans", "Lora", "JetBrains Mono", "Noto Sans Telugu", "Noto Serif Telugu"} <= fams
+check("…under the family names the app's styles use", {"Lora", "JetBrains Mono", "Noto Sans Telugu", "Noto Serif Telugu"} <= fams and "Plus Jakarta Sans" not in fams
       and all(f"'{f}'" in base for f in fams), str(fams))
 check("Telugu is covered by its own files", "U+0C00" in css or "U+0C" in css)
 

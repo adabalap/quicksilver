@@ -326,9 +326,9 @@ async function loadCalEvents(nid){
         <span class="cal-i">🗓</span>
         <div style="flex:1"><div class="cal-t">${esc(ev.title)}</div>
           <div class="cal-when">${esc(ev.datetime_resolved||ev.datetime_hint||"")}</div></div>
-        <span style="font-family:var(--fm);font-size:10px;color:var(--teal);font-weight:700">✓ added</span>
+        <span style="font-family:var(--fm);font-size:12px;color:var(--teal);font-weight:700">✓ added</span>
       </div>`).join("")
-      + `<div style="font-family:var(--fm);font-size:10.5px;color:var(--mut);padding:2px 4px 4px">Manage in Google Calendar</div>`;
+      + `<div style="font-family:var(--fm);font-size:12px;color:var(--mut);padding:2px 4px 4px">Manage in Google Calendar</div>`;
   } catch(e){ slot.innerHTML=""; }
 }
 
