@@ -220,6 +220,51 @@ check("pending follow-ups only, with the suggested step", len(fc) == 1 and fc[0]
 check("a follow-up is titled in the task's own words, no 'Stalled:' prefix (kind says it)",
       fc[0]["title"] == "Book the passport slot", fc[0]["title"])
 
+section("A follow-up answers to the task it follows up (review gate)")
+from memos_daemon import brief_actions as _ba0
+db.execute("CREATE TABLE IF NOT EXISTS action_items (id TEXT PRIMARY KEY, note_id TEXT, text TEXT, done INTEGER DEFAULT 0, "
+           "dismissed INTEGER DEFAULT 0, created_at TEXT, blocked_by TEXT DEFAULT '')")
+db.execute("INSERT INTO action_items (id, note_id, text, created_at) VALUES ('a9','n2','Book the passport slot','2026-10-01T09:00:00')")
+db.commit()
+fc = medha_brief.followup_candidates(db, APP)
+f0 = fc[0]
+check("a follow-up is marked as found by the model, with its task's key", f0.get("inferred") is True and f0.get("accept_keys") == ["act-a9"], str(f0))
+g = _ba0.gate_and_filter([dict(f0)], {}, NOW.timestamp())
+check("not accepted: it goes to To review (committed=False), not the widget", len(g) == 1 and g[0].get("committed") is False, str(g))
+g = _ba0.gate_and_filter([dict(f0)], {"act-a9": ("accept", None)}, NOW.timestamp())
+check("you accepted the task: the nudge is a commitment and may reach the widget", len(g) == 1 and g[0].get("committed", True) is True)
+g = _ba0.gate_and_filter([dict(f0)], {"act-a9": ("not_task", None)}, NOW.timestamp())
+check("'Not a task' on the task removes its nudge", g == [])
+g = _ba0.gate_and_filter([dict(f0)], {"act-a9": ("done", None)}, NOW.timestamp())
+check("'Done' on the task removes its nudge", g == [])
+g = _ba0.gate_and_filter([dict(f0)], {"act-a9": ("snooze", NOW.timestamp() + 3600)}, NOW.timestamp())
+check("a snoozed task's nudge waits too", g == [])
+g = _ba0.gate_and_filter([dict(f0)], {f0["key"]: ("accept", None)}, NOW.timestamp())
+check("accepting the nudge itself also works", g and g[0].get("committed", True) is True)
+g = _ba0.gate_and_filter([dict(f0)], {}, NOW.timestamp(), review=False)
+check("with review turned off, it posts as before", g and "committed" not in g[0])
+o = medha_brief._obligation(dict(_ba0.gate_and_filter([dict(f0)], {}, NOW.timestamp())[0]))
+check("…and Medha is told committed=false", o.get("committed") is False, str(o))
+o1 = medha_brief.origin(db, f0, {})
+check("brief-check says where a nudge came from and that you haven't accepted it",
+      "follow-up on a task the model found" in o1 and "Passport" in o1 and "not accepted yet" in o1, o1)
+o2 = medha_brief.origin(db, f0, {"act-a9": ("accept", None)})
+check("…and when you have", o2.endswith("you accepted it"), o2)
+db.execute("CREATE TABLE IF NOT EXISTS saved_captures (fp TEXT PRIMARY KEY, origin TEXT DEFAULT '', note_id TEXT, "
+           "source TEXT DEFAULT 'medha', meta TEXT DEFAULT '{}', created_at TEXT DEFAULT '')")
+db.execute("INSERT INTO saved_captures (fp, note_id, source, meta) VALUES ('f1','n2','sms', ?)",
+           (json.dumps({"sender": "VM-VIINFO-S", "class": "other"}),)); db.commit()
+o3 = medha_brief.origin(db, f0, {})
+check("…including that the note was saved from a text message, and from whom", "text message from VM-VIINFO-S" in o3, o3)
+db.execute("DELETE FROM saved_captures"); db.commit()
+rc2 = {c["title"]: c for c in medha_brief.reminder_candidates(db, NOW, APP, 3, 2)}
+check("a reminder you set says so", "you set it" in medha_brief.origin(db, rc2["Call plumber"]), medha_brief.origin(db, rc2["Call plumber"]))
+bc2 = medha_brief.bill_candidates(db, TODAY, amounts=False, app_base=APP)
+check("a bill says it was read by rules from a message", all(medha_brief.origin(db, b).startswith("a bill read by rules") for b in bc2),
+      str([medha_brief.origin(db, b) for b in bc2]))
+check("a broken trace never breaks brief-check", medha_brief.origin(None, {"key": "rem-x"}).startswith("(couldn't trace"))
+db.execute("DELETE FROM action_items WHERE id='a9'"); db.commit()
+
 section("Found tasks must read as tasks")
 for t in ("Apply for Sriram Nagar 3rd Electric Meter", "Complete mess registration for Leo",
           "Check with the Vi service centre", "call mom", "Don't forget the deposit",

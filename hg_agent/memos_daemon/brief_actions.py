@@ -100,11 +100,19 @@ def gate_and_filter(cands, dec, now=None, review=True):
 
     done / not_task: gone. snooze: gone until it ends. accept: committed. And with `review` on, an item the model
     inferred with no date (`inferred` on the candidate) is sent committed=False -- Medha shows it under To review,
-    never on the widget or as a notification -- until you accept it."""
+    never on the widget or as a notification -- until you accept it. A follow-up carries its task's keys in
+    `accept_keys`, so your answer on the task decides the nudge too."""
     now = now if now is not None else time.time()
     out = []
     for c in cands:
         verb, until = dec.get(c.get("key", ""), (None, None))
+        if verb is None:
+            # A follow-up answers to the task it follows up (`accept_keys`): accept, done, not a task or a
+            # snooze on the task applies to its nudge too.
+            for k in c.get("accept_keys") or ():
+                if k in dec:
+                    verb, until = dec[k]
+                    break
         if verb in ("done", "not_task"):
             continue
         if verb == "snooze" and until and until > now:
