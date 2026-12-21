@@ -9,11 +9,28 @@
 .ed-t{flex:1;min-width:0;font-size:14px;font-weight:700;color:var(--ink2);
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ed-sc{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;
-  padding:22px 20px calc(60px + var(--sb))}
-.ed-x{font-family:var(--fb);font-size:17px;line-height:1.85;color:var(--ink);width:100%;
+  padding:22px 20px 24px}
+/* Writing at the reading metrics (1.6.16): the phone's font, 16px on a 24px
+   line, the same as the note view, so what you type is what you'll read. The
+   old 17px on a 1.85 line spread a few sentences over a screen. */
+.ed-x{font-family:var(--fb);font-size:16px;line-height:1.5;letter-spacing:.005em;color:var(--ink);width:100%;
   min-height:60vh;border:none;outline:none;background:none;resize:none;overflow:hidden;
   caret-color:var(--violet)}
 .ed-x::placeholder{color:var(--mut);font-style:italic}
+html[data-nf="serif"] .ed-x{font-size:16.5px;line-height:1.7}
+/* The formatting bar: one row above the keyboard, scrolling sideways if the
+   phone is narrow. 44px targets; it never takes focus from the text. */
+.ed-fmt{flex-shrink:0;display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;
+  padding:4px 8px calc(4px + var(--sb, 0px));border-top:1px solid var(--line);background:var(--card)}
+.ed-fmt::-webkit-scrollbar{display:none}
+.fmt-b{flex:none;width:44px;height:44px;display:grid;place-items:center;border:0;border-radius:12px;
+  background:none;color:var(--ink2);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.fmt-b svg{width:22px;height:22px}
+.fmt-b:active{background:color-mix(in srgb, var(--violet) 12%, transparent);color:var(--violet)}
+.fmt-b:focus-visible{outline:2px solid var(--violet);outline-offset:-2px}
+.fmt-tx{font:500 18px/1 var(--fs);font-style:normal}
+i.fmt-tx{font-style:italic;font-family:Georgia,serif}
+b.fmt-tx{font-weight:700}
 /* ── AI segmented switch ─────────────────────────────────────────────────────
    Redesign: the old pill was a status chip (a dot + "AI: on/off") that changed
    width and had its text pushed off-centre by the dot, so beside the plain Save

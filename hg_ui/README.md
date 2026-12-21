@@ -2,7 +2,7 @@
 
 > **Running on a phone?** Run hg_ui as a supervised service (survives closing the terminal, restarts on crash, starts at boot): see [`ops/termux/README.md`](../ops/termux/README.md).
 
-Version **1.6.15**. A Progressive Web App on Flask + SQLite. You write the way you would on paper: messy, fast, unpunctuated.
+Version **1.6.16**. A Progressive Web App on Flask + SQLite. You write the way you would on paper: messy, fast, unpunctuated.
 A local AI agent ([hg_agent](../hg_agent/README.md)) reads each note on your phone and quietly adds a title, tags, a summary,
 related notes, the tasks buried in the text and the dates that belong on a calendar. Later you can ask your notes a question
 in plain language and get an answer drawn only from what you wrote, with the exact notes cited.
@@ -184,6 +184,7 @@ python3 tools/perf.py --seed 3000                     # builds a throwaway datab
 | **1.6.4** | Version kept in step with the agent (Now brief fix) |
 | **1.6.5** | Version kept in step with the agent (longer Now brief) |
 | **1.6.6** | Version kept in step with the agent (full Now brief) |
+| **1.6.16** | Simple formatting: a bar above the keyboard (bold, italic, heading, bullets, numbers, checkboxes, indent, outdent, quote) that writes Markdown; smart lists (Enter continues, an empty item steps out then ends the list, Tab / Shift+Tab nest). The note view renders numbered, nested and checkbox lists and keeps a line's Tab indent. The editor writes at the reading metrics (16px on a 24px line). Titles drop formatting marks |
 | **1.6.15** | Material 3 type across the app: the phone's font everywhere (monospace only for code and ids), Material's type roles (title, body, label) with sentence case instead of capitals, weights no heavier than bold. Plus Jakarta removed (two font files fewer). `m3_test.py` audits every visible text on the main screens, light and dark |
 | **1.6.14** | Notes read like a native notes app: the phone's own font (system-ui) at 16px on a 1.5 line, the note's colour edge to edge. The book serif (Lora) is a choice in Settings > Appearance > Note text, set before first paint |
 | **1.6.13** | Released with hg_agent 1.6.13 (Write no longer fails on long notes) |

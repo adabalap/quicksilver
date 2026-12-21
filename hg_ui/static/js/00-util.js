@@ -400,23 +400,68 @@ function mdLite(t){
        .replace(/[\u2060-\u2064]/g,"");
   s = s.replace(/^&gt; (.+)$/gm,"<blockquote>$1</blockquote>")
        .replace(/(<blockquote>[\s\S]*?<\/blockquote>\n?)+/g,m=>"<blockquote>"+m.replace(/<\/?blockquote>/g,"").replace(/\n/g,"<br/>")+"</blockquote>");
-  // 3) Bullet lists.
-  s = s.replace(/^- (.+)$/gm,"<li>$1</li>").replace(/(<li>[\s\S]*?<\/li>\n?)+/g,m=>"<ul>"+m+"</ul>");
+  // 3) Lists: "- " bullets, "1. " numbers, "- [ ] " / "- [x] " checkboxes,
+  //    nested by indentation (two spaces or a tab a level) -- what the
+  //    editor's formatting bar writes (62-format.js).
+  s = _mdLists(s);
   // 3b) Linkify bare URLs (http/https). Runs on already-escaped text, so we match
   //     the escaped form and skip anything already inside a tag attribute. Links
   //     open in a new tab; long URLs wrap via CSS (.ntext overflow-wrap).
   s = s.replace(/(^|[^"'=>])(https?:\/\/[^\s<]+[^\s<.,;:!?)\]}])/g,
     (m,pre,url)=>`${pre}<a class="nlink" href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`);
-  // 4) Paragraphs: blank line → spacer; single newline → break. Don't wrap block elems.
+  // 4) Paragraphs: blank line → new paragraph; single newline → break. Block
+  //    elements (headings, lists, quotes, code) stand on their own even with no
+  //    blank line around them, and a line's leading indent (Tab) is kept.
+  const BLOCK = /^\s*(<(h1|h2|h3|ul|ol|pre|blockquote|div)\b|\u0000B)/;
   s = s.split(/\n{2,}/).map(p=>{
-    p = p.trim(); if (!p) return "";
-    if (/^\s*<(h2|h3|ul|pre|blockquote)/.test(p)) return p;
-    return "<p>"+p.replace(/\n/g,"<br/>")+"</p>";
+    if (!p.trim()) return "";
+    let out = "", buf = [];
+    const flush = ()=>{ if (buf.length){ out += "<p>"+buf.join("<br/>")+"</p>"; buf = []; } };
+    for (const ln of p.split("\n")){
+      if (BLOCK.test(ln)){ flush(); out += ln.trim(); continue; }
+      if (!ln.trim() && !buf.length) continue;
+      buf.push(ln.replace(/^((?: {2}|\t)+)/, m=>'<span class="tab"></span>'.repeat(m.replace(/\t/g,"  ").length/2|0)).trimEnd());
+    }
+    flush();
+    return out;
   }).join("");
   // 5) Restore code blocks.
   s = s.replace(/\u0000I(\d+)\u0000/g,(m,i)=>inl[+i]);
   s = s.replace(/\u0000B(\d+)\u0000/g,(m,i)=>blocks[+i]);
   return s;
+}
+/* Lists for mdLite, on already-escaped text: consecutive list lines become
+   nested <ul>/<ol>, an item's children inside it, checkboxes as read-only
+   boxes. Indent: two spaces (or a tab) a level. */
+function _mdLists(s){
+  const RE = /^((?: {2}|\t)*) ?(-|\d{1,3}[.)]) +(?:\[( |x|X)\] +)?(.*)$/;
+  const lines = s.split("\n"), out = [];
+  for (let i = 0; i < lines.length; ){
+    if (!RE.test(lines[i])){ out.push(lines[i++]); continue; }
+    let html = "", stack = [];               // [{tag, lvl}]
+    while (i < lines.length && RE.test(lines[i])){
+      const m = lines[i].match(RE);
+      const lvl = m[1].replace(/\t/g,"  ").length / 2 | 0;
+      const tag = m[2] === "-" ? "ul" : "ol";
+      while (stack.length && (stack[stack.length-1].lvl > lvl ||
+             (stack[stack.length-1].lvl === lvl && stack[stack.length-1].tag !== tag))){
+        html += `</li></${stack.pop().tag}>`;
+      }
+      const top = stack[stack.length-1];
+      if (!top || top.lvl < lvl){
+        const n = tag === "ol" ? parseInt(m[2], 10) : 1;
+        html += `<${tag}${tag === "ol" && n !== 1 ? ` start="${n}"` : ""}>`;
+        stack.push({tag, lvl});
+      } else html += "</li>";
+      const box = m[3] === undefined ? "" :
+        `<input type="checkbox" disabled${m[3] !== " " ? " checked" : ""} aria-label="${m[3] !== " " ? "Done" : "Not done"}"/> `;
+      html += `<li${box ? ' class="task"' : ""}>${box}${m[4]}`;
+      i++;
+    }
+    while (stack.length) html += `</li></${stack.pop().tag}>`;
+    out.push(html);
+  }
+  return out.join("\n");
 }
 // In-app modal — returns a Promise. Replaces native confirm()/prompt() which
 // show the ugly "localhost:5230 says" chrome and break the app's design.
@@ -651,7 +696,10 @@ const noteTitle = n => {
   const lines = (n.body||"").split("\n");
   for (const l of lines){
     const m = l.match(/^\s*-?\s*\[[ xX]\]\s?(.*)$/);
-    const t = (m ? m[1] : l).replace(HL_RE, hlText).replace(/[\u2060-\u2064]/g,"").trim();
+    // Formatting marks are not the title: "# Groceries" is "Groceries",
+    // "- milk" is "milk", "**Plan**" is "Plan".
+    const t = (m ? m[1] : l).replace(HL_RE, hlText).replace(/[\u2060-\u2064]/g,"")
+      .replace(/^\s*(#{1,3}\s+|>\s+|-\s+|\d{1,3}[.)]\s+)/, "").replace(/\*\*([^*]+)\*\*|\*([^*]+)\*/g, "$1$2").trim();
     if (t) return cutWords(t, 60);
   }
   const A = n.attachments || [];

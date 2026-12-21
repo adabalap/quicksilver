@@ -191,6 +191,18 @@
        than reconciling near-duplicates later. -->
   <div class="tagsug" id="tagSug" hidden></div>
   <div class="ed-aibar" id="edAiHint">Full enrichment — title, tags, tasks, reminders &amp; polish</div>
+  <!-- Formatting, above the keyboard. Writes Markdown (62-format.js). -->
+  <div class="ed-fmt" id="edFmt" role="toolbar" aria-label="Formatting">
+    <button type="button" class="fmt-b" data-fmt="bold" aria-label="Bold" title="Bold"><b class="fmt-tx">B</b></button>
+    <button type="button" class="fmt-b" data-fmt="italic" aria-label="Italic" title="Italic"><i class="fmt-tx">I</i></button>
+    <button type="button" class="fmt-b" data-fmt="heading" aria-label="Heading" title="Heading"><span class="fmt-tx">H</span></button>
+    <button type="button" class="fmt-b" data-fmt="bullet" aria-label="Bulleted list" title="Bulleted list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4.5" cy="6.5" r="1.2" fill="currentColor"/><circle cx="4.5" cy="12" r="1.2" fill="currentColor"/><circle cx="4.5" cy="17.5" r="1.2" fill="currentColor"/><path d="M9 6.5h11M9 12h11M9 17.5h11"/></svg></button>
+    <button type="button" class="fmt-b" data-fmt="num" aria-label="Numbered list" title="Numbered list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><path d="M3.5 5l1.5-1v5" stroke-width="1.6"/><path d="M3.2 13.2c.4-.9 2.6-.9 2.6.4 0 1-2.6 2-2.6 3h2.8" stroke-width="1.6"/></svg></button>
+    <button type="button" class="fmt-b" data-fmt="check" aria-label="Checkbox" title="Checkbox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="6" height="6" rx="1.4"/><path d="M4.8 15.6l1.6 1.6 3-3.2"/><path d="M13 7h7.5M13 16h7.5"/></svg></button>
+    <button type="button" class="fmt-b" data-fmt="outdent" aria-label="Decrease indent" title="Decrease indent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 5H10M21 12h-9M21 19H10"/><path d="M7 9l-3 3 3 3"/></svg></button>
+    <button type="button" class="fmt-b" data-fmt="indent" aria-label="Increase indent" title="Increase indent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 5H10M21 12h-9M21 19H10"/><path d="M4 9l3 3-3 3"/></svg></button>
+    <button type="button" class="fmt-b" data-fmt="quote" aria-label="Quote" title="Quote"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6v12"/><path d="M9.5 8h10M9.5 12h10M9.5 16h7"/></svg></button>
+  </div>
 </div>
 
 <div class="sheet" id="pulseSheet">
@@ -507,6 +519,7 @@
 <script src="/js/50-detail.js?v=__V__"></script>
 <script src="/js/55-notes.js?v=__V__"></script>
 <script src="/js/60-editor.js?v=__V__"></script>
+<script src="/js/62-format.js?v=__V__"></script>
 <script src="/js/65-realtime.js?v=__V__"></script>
 <script src="/js/70-media.js?v=__V__"></script>
 <script src="/js/72-attachments.js?v=__V__"></script>
