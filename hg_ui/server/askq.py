@@ -1,0 +1,269 @@
+"""Understanding an Ask question before searching: what the person typed, what
+they meant, and what kind of answer they want.
+
+23 Dec: "How to catagory for wp" (WordPress category notes) found one note:
+"catagory" matched nothing, "wp" matched nothing, and Ask answered a how-to
+instead of showing the notes. Three parts, all deterministic, no model call:
+
+* repair: a misspelt word is corrected against the person's OWN vocabulary
+  (the words in their notes and tags), and common shorthand is expanded when
+  the long form is a word they use ("wp" → "wordpress"). Words they really
+  wrote are never changed; a correction is added to the search, shown as
+  "Also searched for", and can be turned off for that question.
+* groups: the question's content words, each with its alternatives, so a
+  note's evidence can be counted (how many of the asked things it contains).
+* intent: find (show me the notes), pending (what is still open), decide (the
+  latest decision: newest note wins), or ask (answer it).
+"""
+import re
+import threading
+import time
+from bisect import bisect_left
+
+from . import fts
+
+STOP = frozenset("""a an the is are was were be been being of in on at to for with and or
+    but if what when where who how why do does did my your his her its our their this that
+    these those i you he she it we they me us them can could should would will shall may
+    might must there here than then so as by from into about up down out over any some all
+    no not""".split())
+
+# Words that name the request rather than its topic ("show my notes on X").
+FILLER = frozenset("""note notes wrote written write saved save captured anything everything
+    something stuff thing things please tell show find list open get give see look
+    search pull read know need want info information details related regarding
+    which way ways use using used""".split())
+
+# Shorthand → long form. Applied only when the long form is a word in the person's notes,
+# so an expansion can't drag the search onto a subject they never wrote about.
+SHORTHAND = {
+    "wp": "wordpress", "k8s": "kubernetes", "js": "javascript", "ts": "typescript",
+    "py": "python", "db": "database", "repo": "repository", "env": "environment",
+    "config": "configuration", "cfg": "configuration", "auth": "authentication",
+    "infra": "infrastructure", "prod": "production", "dev": "development",
+    "doc": "document", "docs": "documents", "pic": "picture", "pics": "pictures",
+    "tmrw": "tomorrow", "tmr": "tomorrow", "tdy": "today", "yday": "yesterday",
+    "mtg": "meeting", "appt": "appointment", "pwd": "password", "pw": "password",
+    "msg": "message", "msgs": "messages", "addr": "address", "num": "number",
+    "acct": "account", "amt": "amount", "govt": "government",
+    "dept": "department", "mgr": "manager", "bday": "birthday",
+    "wknd": "weekend", "hyd": "hyderabad", "blr": "bangalore", "bom": "mumbai",
+    "fb": "facebook", "yt": "youtube", "gh": "github", 
+}
+
+PENDING_WORDS = frozenset("""pending open left outstanding todo todos unfinished remaining
+    undone overdue incomplete""".split())
+DECIDE_WORDS = frozenset("""decide decided decision decisions chose chosen choose settled
+    agreed latest current currently final finally conclusion concluded""".split())
+_QWORD = re.compile(r"^\s*(how|why|what|when|which|who|whom|whose|where|is|are|was|were|do|does|did|"
+                    r"can|could|should|would|will|shall|explain|summari[sz]e|compare|tell)\b", re.I)
+_FIND = re.compile(r"^\s*(show|find|list|open|pull\s+up|search(\s+for)?|look\s+up|look\s+for)\b(\s+me)?(\s+all)?(\s+(of\s+)?my)?\b"
+                   r"|\b(my\s+)?notes?\s+(on|about|for|regarding|related\s+to|with)\b"
+                   r"|\b(any|all)\s+notes?\b", re.I)
+
+def _words(text):
+    return re.findall(r"[^\W_]+(?:'[^\W_]+)?", (text or "").lower())
+
+def _plain(w):
+    return w.isascii() and w.isalpha()
+
+# ── the person's vocabulary ─────────────────────────────────────────────────
+_vlock = threading.Lock()
+_vcache = {"key": None, "at": 0.0, "words": [], "freq": {}}
+
+def _vocab_rows(db):
+    """(word, doc count) for every word in the person's notes and tags."""
+    freq = {}
+    if fts.HAS_FTS5:
+        try:
+            db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts_vocab USING fts5vocab(notes_fts, 'row')")
+            for r in db.execute("SELECT term, doc FROM notes_fts_vocab"):
+                freq[r[0]] = int(r[1])
+        except Exception:
+            freq = {}
+    if not freq:
+        for r in db.execute("SELECT body FROM notes WHERE COALESCE(hidden,0)=0 ORDER BY updated_at DESC LIMIT 5000"):
+            for w in set(_words(r[0])):
+                freq[w] = freq.get(w, 0) + 1
+    for r in db.execute("SELECT LOWER(tag), COUNT(*) FROM tags GROUP BY LOWER(tag)"):
+        for w in _words(r[0]):
+            freq[w] = freq.get(w, 0) + int(r[1])
+    return freq
+
+def vocab(db):
+    """Sorted word list and doc-frequency map, cached until the notes change."""
+    try:
+        k = tuple(db.execute("SELECT COUNT(*), MAX(updated_at) FROM notes").fetchone())
+        k = k + tuple(db.execute("SELECT COUNT(*) FROM tags").fetchone())
+    except Exception:
+        k = None
+    with _vlock:
+        if k is not None and _vcache["key"] == k and time.time() - _vcache["at"] < 600:
+            return _vcache["words"], _vcache["freq"]
+    freq = _vocab_rows(db)
+    words = sorted(freq)
+    with _vlock:
+        _vcache.update(key=k, at=time.time(), words=words, freq=freq)
+    return words, freq
+
+def _has_prefix(words, p):
+    i = bisect_left(words, p)
+    return i < len(words) and words[i].startswith(p)
+
+def _known(words, freq, w):
+    """True when the notes contain this word, or a word it starts (search matches prefixes)."""
+    return w in freq or _has_prefix(words, w)
+
+def _osa(a, b, cap):
+    """Edit distance with adjacent swaps (optimal string alignment), stopping past `cap`."""
+    la, lb = len(a), len(b)
+    if abs(la - lb) > cap:
+        return cap + 1
+    prev2, prev = None, list(range(lb + 1))
+    for i in range(1, la + 1):
+        cur = [i] + [0] * lb
+        lo = cur[0]
+        for j in range(1, lb + 1):
+            c = 0 if a[i - 1] == b[j - 1] else 1
+            v = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + c)
+            if prev2 is not None and i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                v = min(v, prev2[j - 2] + 1)
+            cur[j] = v
+            lo = min(lo, v)
+        if lo > cap:
+            return cap + 1
+        prev2, prev = prev, cur
+    return prev[lb]
+
+_SUFFIXES = (("ies", "y"), ("ses", "s"), ("es", ""), ("s", ""), ("ing", ""), ("ing", "e"), ("ed", ""), ("ed", "e"))
+
+def _correct(words, freq, w):
+    """The person's own word this one most likely meant, or None."""
+    for suf, rep in _SUFFIXES:                      # "categories" when the notes say "category"
+        if w.endswith(suf) and len(w) - len(suf) >= 3:
+            base = w[: len(w) - len(suf)] + rep
+            if base in freq:
+                return base
+    cap = 1 if len(w) <= 5 else 2
+    best, best_key = None, None
+    lo = bisect_left(words, w[0])
+    for i in range(lo, len(words)):
+        c = words[i]
+        if not c.startswith(w[0]):
+            break
+        if not _plain(c) or abs(len(c) - len(w)) > cap or len(c) < 3:
+            continue
+        d = _osa(w, c, cap)
+        if d > cap:
+            continue
+        key = (d, -freq.get(c, 0), abs(len(c) - len(w)))
+        if best_key is None or key < best_key:
+            best, best_key = c, key
+    return best
+
+def parse(db, question, exact=False):
+    """{groups: [[word, alternatives…], …], changes: [{from, to, kind}], intent, searched_for}.
+
+    groups hold only content words (stopwords and request words removed); a
+    group is satisfied by any of its words. `exact` turns repair off."""
+    raw = _words(question)
+    content = [w for w in raw if w not in STOP and w not in FILLER]
+    intent = "ask"
+    pend = [w for w in content if w in PENDING_WORDS] or (["todo"] if re.search(r"\bto[\s-]?do\b", question or "", re.I) else [])
+    dec = [w for w in content if w in DECIDE_WORDS]
+    if pend:
+        intent = "pending"
+    elif dec:
+        intent = "decide"
+    elif _FIND.search(question or "") and not re.match(r"^\s*(how|why)\b", question or "", re.I):
+        intent = "find"
+    elif not _QWORD.search(question or "") and "?" not in (question or "") and 0 < len(content) <= 4:
+        intent = "find"               # a few bare words ("fedora proot") is a search
+    if intent in ("pending", "decide"):
+        content = [w for w in content if w not in PENDING_WORDS and w not in DECIDE_WORDS
+                   and w not in ("todo", "do")] or content
+    if not content:
+        content = [w for w in raw if w not in STOP] or raw
+
+    words, freq = vocab(db) if not exact else ([], {})
+    groups, changes, seen = [], [], set()
+    for w in content:
+        if w in seen:
+            continue
+        seen.add(w)
+        g = [w]
+        if not exact and freq:
+            long = SHORTHAND.get(w)
+            if long and long != w and _known(words, freq, long):
+                g.append(long); changes.append({"from": w, "to": long, "kind": "short"})
+            elif _plain(w) and len(w) >= 4 and not _known(words, freq, w):
+                c = _correct(words, freq, w)
+                if c and c != w:
+                    g.append(c); changes.append({"from": w, "to": c, "kind": "typo"})
+        groups.append(g)
+    # How many asked things the notebook has words for at all. None: the question is about
+    # something never written down, and only a meaning match far above the rest may stand.
+    known = sum(1 for g in groups if any(_known(words, freq, a) for a in g)) if freq else None
+    return {"groups": groups, "changes": changes, "intent": intent, "known": known,
+            "searched_for": ", ".join(c["to"] for c in changes) or None}
+
+def kw_text(groups):
+    """The keyword query: every word and alternative (the search ORs them)."""
+    return " ".join(x for g in groups for x in g)
+
+def vec_text(question, changes):
+    """The question with corrections applied, for the meaning (vector) search."""
+    out = question or ""
+    for c in changes:
+        pat = re.compile(r"(?<![^\W_])" + re.escape(c["from"]) + r"(?![^\W_])", re.I)
+        out = pat.sub(c["to"] if c["kind"] == "typo" else f'{c["from"]} {c["to"]}', out)
+    return out
+
+# ── evidence: how much of the question a note contains ──────────────────────
+def _stem(w):
+    if not w.isascii():
+        return w[: max(2, len(w) - 2)] if len(w) > 3 else w
+    return w[: max(4, len(w) - 2)] if len(w) >= 6 else w
+
+def _present(alt, text):
+    """Is this word in the text? Long words by their stem ("categor" finds "categories");
+    short ones whole, plural allowed, so "car" doesn't find "carry"."""
+    s = _stem(alt)
+    if not s.isascii():
+        return s in text
+    if len(alt) <= 4:
+        return re.search(r"(?<![a-z0-9])" + re.escape(alt) + r"(?:s|es)?(?![a-z0-9])", text) is not None
+    return re.search(r"(?<![a-z0-9])" + re.escape(s), text) is not None
+
+def coverage(groups, text):
+    """(matched groups, total groups, matched words) for a note's lowercased text."""
+    text = (text or "").lower()
+    hit, terms = 0, []
+    for g in groups:
+        got = [a for a in g if _present(a, text)]
+        if got:
+            hit += 1
+            terms += got
+    return hit, len(groups), terms
+
+def level(hit, total, src, rel, sim, kw_best_sim, any_kw, standout=None):
+    """strong | related | weak, from absolute evidence (not a rank).
+
+    Words: most of the asked things in the note is strong, some is related.
+    Meaning alone (no asked word in the note): related only when the note is
+    at least as close in meaning as the notes that do contain the words, or,
+    when no note contains them (a question in other words), when it stands out
+    from the whole notebook's scores (`standout`: mean + 1.5 sd; a flat profile
+    means nothing is really close). Everything else is weak: not shown."""
+    if total and hit:
+        share = hit / total
+        if share >= 0.6 or (total == 2 and hit == 1 and src == "both"):
+            return "strong"
+        return "related"
+    if src in ("vec", "both") and isinstance(sim, (int, float)):
+        if any_kw:
+            return "related" if (kw_best_sim is not None and sim >= kw_best_sim) else "weak"
+        if standout is not None and sim < standout:
+            return "weak"
+        return "related" if (rel or 0) >= 0.5 else "weak"
+    return "weak"

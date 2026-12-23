@@ -681,8 +681,9 @@ def main():
     check("refs: weak support flagged", _u[0]["level"] == "weak")
     check("refs: uncited notes get no card", _app._ask_refs("x [1]", _ex, []) == [])
     check("refs: no answer -> no refs", _app._ask_refs("", _ex, ["a"]) == [])
-    check("Ask UI: inline markers, source cards, also-looked-at",
-          "askRefCard" in _html and "ask-ref-card" in _html and "Also looked at" in _html and 'data-act="more-refs"' in _html)
+    check("Ask UI: inline markers, source cards, notes on this (by label, no %)",
+          "askRefCard" in _html and "ask-ref-card" in _html and "Notes on this" in _html and "Also on this" in _html
+          and 'data-act="more-refs"' in _html and "o-m" not in _html)
     check("Ask UI: snippet highlighting escapes before marking", "function askHl" in _html and "<mark>" in _html)
 
     # ── Home strips · resurfacing · Ask follow-ups ───────────────────────────

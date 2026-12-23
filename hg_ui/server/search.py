@@ -8,7 +8,7 @@ from flask import jsonify, request
 
 import retrieval as _rv
 
-from . import fts
+from . import askq as _askq, fts
 from .core import _settings_json, app, get_db, log
 from .notes_common import _note_filters, _note_row
 from .settings import _get_prefs
@@ -201,10 +201,12 @@ def _keyword_ranked(db, text, time_filter="", time_params=None):
             ids = [r["id"] for r in rows]
             # Tags aren't in the body index; append tag matches so #telecom still
             # finds its notes (after the body hits: a tag is a weaker signal).
+            # Per word, not the whole query: "wordpress category" finds #wordpress.
+            tterms = [text.lower()] + [t for t in dict.fromkeys(terms) if len(t) >= 3 and t not in _askq.STOP]
             trows = db.execute(
                 f"SELECT DISTINCT n.id FROM notes n JOIN tags t ON t.note_id=n.id "
-                f"WHERE t.tag LIKE ?{time_filter}{vis}",
-                [f"%{text.lower()}%"] + time_params).fetchall()
+                f"WHERE ({' OR '.join('LOWER(t.tag) LIKE ?' for _ in tterms)}){time_filter}{vis}",
+                [f"%{t}%" for t in tterms] + time_params).fetchall()
             seen = set(ids)
             ids += [r["id"] for r in trows if r["id"] not in seen]
             seen = set(ids)
@@ -321,12 +323,22 @@ def _retrieve(db, text, kw_text, kind, time_filter="", time_params=None):
             if sc is None:
                 return 0.6
             return min(1.0, sc + (0.15 if d.get("src") == "both" else 0.0))
+        # Every candidate's own meaning score, so Ask can judge a keyword hit's evidence too.
+        for i in ids:
+            if i in best and i in info and "sim" not in info[i]:
+                info[i]["sim"] = best[i][0]
         pos = {i: n for n, i in enumerate(ids)}
         ids = sorted(ids, key=lambda i: (-_eff(i), pos[i]))
         for i in ids:
             if i in info:
                 info[i]["score"] = round(_eff(i), 3)
-    return {"ids": ids, "info": info, "mode": "hybrid", "qvec": qvec}
+    sims = [b[0] for b in best.values()]
+    standout = None
+    if len(sims) >= 8:
+        m = sum(sims) / len(sims)
+        sd = (sum((x - m) ** 2 for x in sims) / len(sims)) ** 0.5
+        standout = (m, sd)
+    return {"ids": ids, "info": info, "mode": "hybrid", "qvec": qvec, "standout": standout}
 
 @app.route("/api/search", methods=["GET"])
 def semantic_search():

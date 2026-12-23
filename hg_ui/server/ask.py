@@ -3,6 +3,7 @@ import json
 import re
 from flask import jsonify, request
 
+from . import askq
 from .core import _broadcast, _nanoid, _now, app, get_db
 from .notes_common import _note_row
 from .search import MAX_ASK_EXCERPT_CHARS, _parse_temporal, _retrieve
@@ -223,6 +224,73 @@ def tag_scope():
     return jsonify({"terms": terms, "match": match, "notes": len(sc["ids"]),
                     "reads": min(len(sc["ids"]), MAX_WRITE_EXCERPTS), "tags": sc["tags"]})
 
+MAX_FIND_NOTES = 12           # "show my notes on X" lists up to this many
+_LEVEL_ORDER = {"strong": 0, "related": 1}
+_OPEN_LINE = re.compile(r"^\s*(?:[-*+]\s*)?(?:\[ \]|☐)\s+(.+)$", re.M)
+
+def _note_snippet(text: str, terms: list) -> str:
+    """The sentence of the note with most of the asked words (the note's start if none)."""
+    best, best_k = "", -1
+    for part in _split_sents(_HASHTAG.sub(" ", text or "")) or [""]:
+        part = re.sub(r"\s{2,}", " ", part).strip()
+        if not part:
+            continue
+        low = part.lower()
+        k = sum(1 for t in terms if askq._present(t, low))
+        if k > best_k:
+            best, best_k = part, k
+    return best[:200].rsplit(" ", 1)[0] + "…" if len(best) > 200 else best
+
+def _judge(db, qp: dict, ids: list, rinfo: dict, intent: str, standout=None) -> dict:
+    """{id: {level, terms, snippet, open?}} for the notes worth showing, best first.
+
+    Level comes from what the note contains (askq.level), not from its rank, so
+    "strong" means the same on every question. Weak notes are dropped. For a
+    decision, newest first within a level; for pending, each note's open items."""
+    groups = qp["groups"]
+    if standout:                      # (mean, sd) of the whole notebook's meaning scores
+        standout = standout[0] + (3.0 if qp.get("known") == 0 else 1.5) * standout[1]
+    rows = {}
+    for nid in ids:
+        r = db.execute("SELECT id, body, created_at FROM notes WHERE id=? AND COALESCE(hidden,0)=0", (nid,)).fetchone()
+        if not r:
+            continue
+        tags = [t[0] for t in db.execute("SELECT tag FROM tags WHERE note_id=?", (nid,))]
+        title = db.execute("SELECT title FROM enrichments WHERE note_id=?", (nid,)).fetchone()
+        tr = " ".join(t[0] or "" for t in db.execute(
+            "SELECT transcript FROM attachments WHERE note_id=? AND transcript<>''", (nid,)))
+        text = " ".join([(title[0] if title else "") or "", r["body"] or "", " ".join(tags), tr])
+        hit, total, terms = askq.coverage(groups, text)
+        rows[nid] = {"hit": hit, "total": total, "terms": terms, "body": r["body"] or "",
+                     "date": r["created_at"] or ""}
+    any_kw = any(v["hit"] for v in rows.values())
+    sims = [(rinfo.get(i) or {}).get("sim") for i, v in rows.items() if v["hit"]]
+    sims = [x for x in sims if isinstance(x, (int, float))]
+    kw_best = max(sims) if sims else None
+    out = []
+    for pos, (nid, v) in enumerate(rows.items()):
+        ri = rinfo.get(nid) or {}
+        lv = askq.level(v["hit"], v["total"], ri.get("src", "kw"), ri.get("score"), ri.get("sim"), kw_best, any_kw, standout)
+        if lv == "weak":
+            continue
+        out.append((nid, lv, pos, v))
+    if intent == "decide":
+        out.sort(key=lambda x: (_LEVEL_ORDER[x[1]], [-ord(c) for c in x[3]["date"]]))
+    else:
+        out.sort(key=lambda x: (_LEVEL_ORDER[x[1]], x[2]))
+    res = {}
+    for nid, lv, _pos, v in out:
+        j = {"level": lv, "terms": list(dict.fromkeys(v["terms"]))[:8],
+             "snippet": _note_snippet(v["body"], v["terms"])}
+        if intent == "pending":
+            items = [a[0] for a in db.execute(
+                "SELECT text FROM action_items WHERE note_id=? AND done=0 AND dismissed=0 ORDER BY created_at", (nid,))]
+            items += [m.strip() for m in _OPEN_LINE.findall(v["body"]) if m.strip() not in items]
+            if items:
+                j["open"] = items[:8]
+        res[nid] = j
+    return res
+
 @app.route("/api/ask", methods=["POST"])
 def ask_notes():
     db = get_db()
@@ -273,6 +341,15 @@ def ask_notes():
         topic = [w for w in kw.split() if w.strip(".,!?\"'") not in _WRITE_NOISE]
         kw = " ".join(topic) or kw
         search_text = kw
+    # What was meant: misspellings and shorthand repaired from the person's own words,
+    # and the kind of answer wanted (askq). Write keeps its own flow, with the repair.
+    qp = askq.parse(db, search_text, exact=bool(data.get("exact")))
+    intent = qp["intent"] if mode == "notes" else "write"
+    if mode == "notes" and (history or data.get("intent") == "ask") and intent == "find":
+        intent = "ask"                    # a follow-up, or "Ask about these": answer it
+    if qp["groups"]:
+        kw = askq.kw_text(qp["groups"])
+        search_text = askq.vec_text(search_text, qp["changes"])
     window_total = 0
     scope_info = None
     if terms:
@@ -305,9 +382,21 @@ def ask_notes():
                     "SELECT 1 FROM notes WHERE id=? AND hidden=0", (nid,)).fetchone():
                 carried.append(nid)
         carried = carried[:2]
+    judged = {}
+    if window_total:
+        intent = "ask"                    # a whole period is summarised, not listed
+    if mode == "notes" and not window_total:
+        # Honest evidence instead of a rank: a note that contains none of the
+        # asked things, and isn't closer in meaning than the ones that do, is
+        # not a match, and is neither shown nor handed to the model.
+        judged = _judge(db, qp, [i for i in ranked_ids if i not in carried][:MAX_FIND_NOTES * 2], rinfo, intent,
+                        ret.get("standout"))
+        ranked_ids = list(judged)
     top_ids = carried + [i for i in ranked_ids if i not in carried]
-    top_ids = top_ids[:(MAX_WRITE_EXCERPTS if mode == "write" else (MAX_WINDOW_EXCERPTS if window_total else MAX_ASK_EXCERPTS))]
+    top_ids = top_ids[:(MAX_WRITE_EXCERPTS if mode == "write" else (MAX_WINDOW_EXCERPTS if window_total else
+                        MAX_FIND_NOTES if intent == "find" else MAX_ASK_EXCERPTS))]
     rid = _nanoid(12)
+    extra = {"intent": intent, "searched_for": qp["searched_for"], "changes": qp["changes"]}
 
     if not top_ids:
         # Nothing plausible in the corpus — answer immediately, no model call,
@@ -321,6 +410,8 @@ def ask_notes():
             answer = "You didn't write any notes in that period."
         elif lo and hi:
             answer = "No notes from that period seem to answer that."
+        elif intent == "find":
+            answer = "Nothing in your notes about that."
         else:
             answer = "Nothing in your notes seems to answer that."
         db.execute("""INSERT INTO ask_requests
@@ -328,8 +419,8 @@ def ask_notes():
                       VALUES (?,?,?,?,?,?,?,?)""",
                    (rid, question, "[]", "done", answer, "[]", _now(), mode))
         db.commit()
-        return jsonify({"request_id": rid, "status": "done", "scope": scope_info,
-                         "answer": answer, "cited_note_ids": []})
+        return jsonify({"request_id": rid, "status": "done", "scope": scope_info, "notes": [],
+                         "answer": answer, "cited_note_ids": [], **extra})
 
     excerpts = []
     for nid in top_ids:
@@ -352,9 +443,35 @@ def ask_notes():
                 ex["passage"] = True
             if isinstance(ri.get("score"), (int, float)):
                 ex["score"] = round(min(1.0, max(0.0, float(ri["score"]))), 3)
+            j = judged.get(nid)
+            if j:
+                ex.update(level=j["level"], terms=j["terms"], snippet=j["snippet"])
+                if j.get("open"):
+                    ex["open"] = j["open"]
+                    ex["text"] = "Still open: " + "; ".join(j["open"]) + "\n" + ex["text"]
+            elif nid in carried:
+                ex["level"] = "related"
             excerpts.append(ex)
 
+    if intent == "find":
+        # "Show my notes on X": the notes are the answer. No model call, no wait.
+        n = len(excerpts)
+        answer = f"{n} note{'s' if n != 1 else ''} on this."
+        db.execute("""INSERT INTO ask_requests
+                      (id, question, context_json, status, answer, cited_note_ids, answered_at, mode)
+                      VALUES (?,?,?,?,?,?,?,?)""",
+                   (rid, question, json.dumps(excerpts), "done", answer, "[]", _now(), mode))
+        db.commit()
+        return jsonify({"request_id": rid, "status": "done", "mode": mode, "answer": answer,
+                        "cited_note_ids": [], "notes": excerpts, "retrieved": excerpts, **extra})
+
     model_q = question
+    if intent == "decide":
+        model_q = (question.rstrip() + "\n(The notes are listed newest first, each with its date. If they disagree, "
+                   "the newest note is the current decision: give it, and say when it was made.)")
+    elif intent == "pending":
+        model_q = (question.rstrip() + "\n(List what is still open, from the \"Still open\" lines and the notes. "
+                   "Say plainly if nothing is open.)")
     if window_total and mode != "write":
         # The model sees only excerpts, never dates, so "last week" reads as missing information.
         model_q = (question.rstrip() + "\n(Every note above was written in the period asked about, so the period "
@@ -365,6 +482,7 @@ def ask_notes():
     db.commit()
     _broadcast("ask_requested", {"request_id": rid})
     return jsonify({"request_id": rid, "status": "pending", "mode": mode, "scope": scope_info,
+                    "notes": excerpts if mode == "notes" else [], **extra,
                     "window": {"total": window_total, "shown": len(excerpts)} if window_total > len(excerpts) else None,
                     "retrieved": [{k: v for k, v in e.items() if k != "text"} if mode == "write" else e
                                   for e in excerpts]})

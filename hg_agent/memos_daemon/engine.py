@@ -91,6 +91,16 @@ def _json_unescape(raw: str) -> str:
             return raw.replace('\\"', '"').replace("\\n", "\n").replace("\\\\", "\\")
 
 
+
+_MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+
+def _ask_date(d) -> str:
+    """ " (12 Mar 2024)" from a note's ISO created_at, or "" when it has none."""
+    m = re.match(r"(\d{4})-(\d{2})-(\d{2})", str(d or ""))
+    if not m or not 1 <= int(m.group(2)) <= 12:
+        return ""
+    return f" ({int(m.group(3))} {_MONTHS[int(m.group(2)) - 1]} {m.group(1)})"
+
 class GemmaEngine:
     def __init__(self, model_path, cfg: dict | None = None):
         self._cfg = cfg or {}
@@ -914,7 +924,8 @@ class GemmaEngine:
         for i, ex in enumerate(excerpts, 1):
             # Numbered so the model can cite "[n]" — a small model copies a
             # digit far more reliably than an exact title.
-            head = f"### [{i}] {ex.get('title', 'Untitled')}\n"
+            # With its date, so "what did I decide" can tell the newest note from an old one.
+            head = f"### [{i}] {ex.get('title', 'Untitled')}{_ask_date(ex.get('date'))}\n"
             body = ex.get("text", "") or ""
             block = f"{head}{body}\n"
             ratio = _chars_per_token(block)

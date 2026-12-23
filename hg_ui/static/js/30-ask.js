@@ -43,7 +43,8 @@ function watchAsk(turn){
 document.addEventListener("visibilitychange", ()=>{
   if (!document.hidden && S.askActive && S.askActive.status === "pending") pollAsk(S.askActive);
 });
-async function askQuestion(question, follow, scope){
+async function askQuestion(question, follow, scope, opts){
+  opts = opts || {};
   question = (question||"").trim();
   if (!question && !scope) return;
   $("feed").style.display = "none";
@@ -52,11 +53,13 @@ async function askQuestion(question, follow, scope){
   if (!follow) S.askThread = [];
   // The conversation so far (last 2 answered turns) rides along so the server
   // can resolve "and the other one?" and keep the previous answer's notes in play.
+  // (kind is read first: a follow-up used to touch it before it existed, and threw.)
+  const kind = opts.kind || S.askKind;
   const hist = (follow && kind!=="write") ? S.askThread.filter(t=>t.status==="done" && t.answer).slice(-2)
       .map(t=>({question:t.question, answer:t.answer, cited_note_ids:t.citedIds||[]})) : [];
-  const kind = S.askKind;
   const turn = { id:null, question: question || (scope ? "A note from " + scopeWords(scope) : ""), kind, status:"pending",
-                 retrieved:[], moreOpen:false, otherOpen:false, refs:null, citedIds:[], scope:null };
+                 retrieved:[], notes:null, moreOpen:false, notesOpen:false, refs:null, citedIds:[], scope:null,
+                 exact:!!opts.exact };
   S.askThread.push(turn);
   if (S.askThread.length > 4) S.askThread.shift();
   S.askActive = turn;
@@ -65,12 +68,16 @@ async function askQuestion(question, follow, scope){
       ?.scrollIntoView({block:"start",behavior:"smooth"});
   try {
     const res = await api("/ask", { method:"POST", body: scope ? { question, mode:"write", scope }
-                                                         : { question, history:hist, mode:kind } });
+                                                         : { question, history:hist, mode:kind,
+                                                             exact:!!opts.exact, intent:opts.intent||undefined } });
     if (S.askActive !== turn) return; // superseded / dismissed
     turn.id = res.request_id;
     turn.retrieved = res.retrieved || [];
     turn.window = res.window || null;
     turn.scope = res.scope || null;
+    turn.notes = Array.isArray(res.notes) ? res.notes : null;
+    turn.intent = res.intent || null;
+    turn.searchedFor = res.searched_for || null;
     if (res.status === "done"){
       turn.status = "done"; turn.answer = res.answer;
       turn.citedIds = res.cited_note_ids || [];
@@ -283,38 +290,75 @@ function askRefCard(r, t){
       ${tags.map(x=>`<span class="rc-tag">#${esc(x)}</span>`).join("")}</div>
   </div>`;
 }
+/* What a note's label means, the same on every question: it comes from what
+   the note contains, not from where it ranked (the old "100%" was a rank). */
+const NOTE_LEVEL = {
+  strong:  ["an-strong",  "Strong match", "Has most of what you asked about"],
+  related: ["an-related", "Related",      "Has some of what you asked about, or is close in meaning"],
+};
+// "Notes on this": the notes the answer reads, shown before it arrives. For a
+// find they are the answer, with the passage that matched.
+function askNotesHtml(a, t, full, head){
+  const ns = a.notes || [];
+  if (!ns.length) return "";
+  const cap = full || a.notesOpen ? ns.length : 3;
+  const rows = ns.slice(0, cap).map(n=>{
+    const lv = NOTE_LEVEL[n.level];
+    const open = (n.open||[]).length ? `<ul class="an-open">${n.open.slice(0,5).map(x=>`<li>${esc(x)}</li>`).join("")}</ul>` : "";
+    return `<button type="button" class="ask-note" data-id="${esc(n.id)}">
+      <span class="an-top"><span class="an-t">${esc(n.title||"Untitled")}</span>${lv ? `<span class="${lv[0]}" title="${lv[2]}">${lv[1]}</span>` : ""}</span>
+      ${full && n.snippet ? `<span class="an-sn">${askHl(n.snippet, n.terms)}</span>` : ""}${open}
+      <span class="an-d">${esc(askDate(n.date))}</span></button>`;
+  }).join("");
+  const more = ns.length > cap ? `<button class="ask-more" data-t="${t}" data-act="more-notes">${ns.length-cap} more note${ns.length-cap>1?"s":""}</button>` : "";
+  return `<div class="ask-notes">${full ? "" : `<div class="ask-refs-h">${head||"Notes on this"}</div>`}${rows}${more}</div>`;
+}
 /* One question + its answer card. `t` is the turn's position in the thread, so
    element ids (and the marker → card jump) stay unique across turns. */
 function askTurnHtml(a, t){
   let body;
+  const notesMode = a.kind!=="write" && a.kind!=="chat";
+  const fixed = a.searchedFor && !a.exact
+    ? `<div class="ask-fixed">Also searched for <b>${esc(a.searchedFor)}</b>
+         <button type="button" class="ask-link" data-ask-exact="${t}">Search only what I typed</button></div>` : "";
   if (a.status === "pending"){
-    const checklist = (a.retrieved||[]).map((ex,i)=>
+    const strip = notesMode ? askNotesHtml(a, t, false) : "";
+    const checklist = !strip ? (a.retrieved||[]).map((ex,i)=>
       `<li style="animation-delay:${i*0.15}s"><span class="tick">✓</span>${esc(ex.title||"Untitled")}</li>`
-    ).join("");
-    body = (checklist ? `<ul class="ask-check">${checklist}</ul>` : "")
+    ).join("") : "";
+    body = strip + (checklist ? `<ul class="ask-check">${checklist}</ul>` : "")
       + `<div class="ask-think"><span class="ask-dot"></span><span class="ask-dot"></span><span class="ask-dot"></span>
          ${a.kind==="write" ? "Writing from your notes — this can take a few minutes…"
-           : a.kind==="chat" ? "Thinking…" : (checklist ? "Thinking…" : "Reading your notes…")}</div>`;
+           : a.kind==="chat" ? "Thinking…" : ((strip||checklist) ? "Reading these notes…" : "Reading your notes…")}</div>`;
   } else if (a.status === "error"){
     body = `<div class="ask-a err">${esc(a.error||"Something went wrong.")}</div>`;
+  } else if (a.intent === "find"){
+    const ns = a.notes || [];
+    body = `<div class="ask-found">${esc(a.answer||"")}</div>` + askNotesHtml(a, t, true)
+      + `<div class="ask-next">${ns.length ? `<button type="button" class="ask-chip-b" data-ask-these="${t}">Ask about these</button>` : ""}
+           <button type="button" class="ask-chip-b" data-ask-beyond="${t}">Ask beyond my notes</button></div>`;
   } else {
     const refs = askRefs(a);
+    // Number sources 1, 2, 3 in the order the answer cites them (the model's own
+    // numbers are positions in what it was given, so an answer could open on "3").
+    const order = [];
+    (a.answer||"").replace(/\[(\d+(?:\s*[,;]\s*\d+)*)\]/g, (m, g)=>{ g.split(/[,;]/).forEach(x=>{ const n=+x.trim(); if (!order.includes(n)) order.push(n); }); return m; });
+    refs.forEach(r=>{ if (!order.includes(r.n)) order.push(r.n); });
+    const shownN = {}; order.forEach((n,i)=>{ shownN[n] = i+1; });
     const byN = {}; refs.forEach(r=>{ byN[r.n] = r; });
+    const sorted = refs.slice().sort((x,y)=>shownN[x.n]-shownN[y.n]).map(r=>Object.assign({}, r, {n: shownN[r.n]}));
     const rich = a.kind==="write" || a.kind==="chat";
-    const ansHtml = (rich ? mdLite(a.answer||"") : esc(a.answer||"")).replace(/(\s*)\[(\d+)\]/g, (m,sp,n)=>
-      byN[n] ? `<sup><button class="ask-ref" data-t="${t}" data-n="${n}" aria-label="Source ${n}">${n}</button></sup>` : sp);
-    const shown = a.moreOpen ? refs : refs.slice(0,3);
+    const ansHtml = (rich ? mdLite(a.answer||"") : esc(a.answer||"")).replace(/(\s*)\[(\d+(?:\s*[,;]\s*\d+)*)\]/g, (m,sp,g)=>
+      g.split(/[,;]/).map(x=>+x.trim()).filter(n=>byN[n]).map(n=>
+        `<sup><button class="ask-ref" data-t="${t}" data-n="${shownN[n]}" aria-label="Source ${shownN[n]}">${shownN[n]}</button></sup>`).join("") || sp);
+    const shown = a.moreOpen ? sorted : sorted.slice(0,3);
     const cards = shown.map(r=>askRefCard(r,t)).join("");
-    const more = (refs.length>3 && !a.moreOpen)
-      ? `<button class="ask-more" data-t="${t}" data-act="more-refs">+${refs.length-3} more source${refs.length-3>1?"s":""}</button>` : "";
+    const more = (sorted.length>3 && !a.moreOpen)
+      ? `<button class="ask-more" data-t="${t}" data-act="more-refs">+${sorted.length-3} more source${sorted.length-3>1?"s":""}</button>` : "";
+    // The notes it read but didn't cite, by label (no rank-based % any more).
     const citedSet = new Set(refs.map(r=>r.id));
-    const others = (a.retrieved||[]).filter(ex=>!citedSet.has(ex.id));
-    const otherHtml = others.length ? (a.otherOpen
-      ? `<button class="ask-more" data-t="${t}" data-act="hide-others">Hide ▲</button>
-         <div class="ask-others">${others.map(ex=>
-           `<div class="ask-other" data-id="${esc(ex.id)}"><span class="o-t">${esc(ex.title||"Untitled")}</span>
-            ${typeof ex.score==="number"?`<span class="o-m">${Math.round(ex.score*100)}%</span>`:""}</div>`).join("")}</div>`
-      : `<button class="ask-more" data-t="${t}" data-act="show-others">Also looked at (${others.length}) ▾</button>`) : "";
+    const rest = notesMode ? (a.notes||[]).filter(n=>!citedSet.has(n.id)) : [];
+    const restHtml = rest.length ? askNotesHtml(Object.assign({}, a, {notes: rest}), t, false, "Also on this") : "";
     const win = a.scope && a.scope.total
       ? `<div class="ask-scope">Written from ${a.scope.total > a.scope.shown ? `the ${a.scope.shown} newest of ${a.scope.total}` : `${a.scope.total}`} note${a.scope.total>1?"s":""} with ${esc(scopeWords(a.scope))}.</div>`
       : a.window && a.window.total > a.window.shown
@@ -324,9 +368,10 @@ function askTurnHtml(a, t){
               <button type="button" data-ask-copy="${t}">Copy</button>
               <button type="button" data-ask-share="${t}">Share</button></div>` : "")
          + (cards ? `<div class="ask-refs-h">Sources</div><div class="ask-refs">${cards}</div>${more}` : "")
-         + otherHtml;
+         + restHtml
+         + (notesMode ? `<div class="ask-next"><button type="button" class="ask-chip-b" data-ask-beyond="${t}">Ask beyond my notes</button></div>` : "");
   }
-  return `<div class="ask-turn" id="askTurn${t}"><div class="ask-q">“${esc(a.question)}”</div><div class="ask-card">${body}</div></div>`;
+  return `<div class="ask-turn" id="askTurn${t}"><div class="ask-q">“${esc(a.question)}”</div>${fixed}<div class="ask-card">${body}</div></div>`;
 }
 function renderAskPanel(){
   const panel = $("askPanel");

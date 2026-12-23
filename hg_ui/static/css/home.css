@@ -78,11 +78,30 @@ body.ask-docked .fab{display:none}
 .rc-tag{color:var(--violet)}
 .ask-more{appearance:none;cursor:pointer;border:none;background:none;padding:0;margin-top:10px;display:block;
   font:700 12px var(--fd);color:var(--mut);text-decoration:underline;text-underline-offset:2px}
-.ask-others{margin-top:8px;display:flex;flex-direction:column;gap:4px}
-.ask-other{display:flex;justify-content:space-between;gap:10px;padding:6px 10px;border-radius:8px;
-  font:12.5px var(--fb);color:var(--mut);opacity:.75;cursor:pointer;background:var(--soft)}
-.ask-other .o-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ask-other .o-m{flex-shrink:0;font:600 12px var(--fm)}
+/* Notes on this: the notes an answer reads, shown before it; a find's whole answer. */
+.ask-notes{display:flex;flex-direction:column;gap:6px}
+.ask-note{appearance:none;text-align:left;width:100%;cursor:pointer;display:flex;flex-direction:column;gap:4px;
+  border:1px solid var(--line);border-radius:12px;padding:9px 12px;background:var(--soft);color:var(--ink);font:inherit}
+.ask-note:focus-visible{outline:2px solid var(--violet);outline-offset:2px}
+.an-top{display:flex;align-items:center;gap:8px;min-width:0}
+.ask-notes>.ask-refs-h:first-child{margin-top:0}
+.an-t{flex:1;min-width:0;font:700 13.5px var(--fd);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.an-d{font:600 12px var(--fm);color:var(--mut)}
+.an-sn{font:13px/1.5 var(--fb);color:var(--ink2);overflow-wrap:anywhere}
+.an-sn mark{background:color-mix(in srgb,var(--violet) 18%,transparent);color:inherit;border-radius:3px;padding:0 1px}
+.an-open{margin:2px 0 0;padding-left:18px;font:13px/1.45 var(--fb);color:var(--ink2)}
+.an-strong,.an-related{flex-shrink:0;border-radius:6px;padding:2px 7px;font:600 11px var(--fd)}
+.an-strong{color:var(--teal,#2a9d8f);background:color-mix(in srgb,var(--teal,#2a9d8f) 14%,transparent)}
+.an-related{color:var(--ink2);background:var(--line)}
+.ask-found{margin-bottom:10px;font:600 14px var(--fd);color:var(--ink2)}
+.ask-fixed{margin:-2px 0 8px;font:13px/1.45 var(--fb);color:var(--mut)}
+.ask-fixed b{color:var(--ink2);font-weight:600}
+.ask-link{appearance:none;border:none;background:none;padding:0 0 0 6px;cursor:pointer;
+  font:600 13px var(--fd);color:var(--violet);text-decoration:underline;text-underline-offset:2px}
+.ask-next{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.ask-chip-b{appearance:none;cursor:pointer;border:1px solid var(--line);background:var(--card,var(--soft));color:var(--ink);
+  border-radius:999px;padding:7px 14px;min-height:36px;font:600 13px var(--fd)}
+.ask-chip-b:focus-visible{outline:2px solid var(--violet);outline-offset:2px}
 
 /* offline banner */
 .offbar{position:fixed;top:0;left:0;right:0;z-index:700;display:none;

@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""Ask quality on real-world questions: typos, shorthand, "find my notes"
+phrasing, decisions that changed, and questions the notes can't answer.
+
+23 Dec: "How to catagory for wp" (meaning: my WordPress category notes) found
+one note, ranked an SMS-organizer note "100%", and answered a how-to instead of
+showing the notes. This scores Ask on that kind of question, on a corpus that
+looks like a real notebook, in keyword mode (no embedder in tests): the floor
+the phone falls back to, and where typos hurt most.
+
+Scores printed: hit@3 (an expected note in the top three), and junk (an
+unrelated note shown as a match). Run with BASELINE=1 to only print scores.
+
+    python ask_quality_test.py
+"""
+import json, os, sys, tempfile
+here = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, here)
+P = F = 0
+def check(m, c, detail=""):
+    global P, F
+    if c: P += 1; print(f"  \033[32m✓\033[0m {m}")
+    else: F += 1; print(f"  \033[31m✗ {m}\033[0m" + (f"  → {detail}" if detail else ""))
+
+from e2e_test import load_app
+db_path = os.path.join(tempfile.mkdtemp(), "q.db")
+qs = load_app(db_path); cl = qs.app.test_client()
+import sqlite3
+c = sqlite3.connect(db_path)
+
+CORPUS = {
+  "wp_id":      ("function.php: you can exclude a specific category from the home page. Hover on the category's edit "
+                 "link and you will see the URL at the bottom with the category ID.", ["adabala.com"], "2024-03-06"),
+  "wp_query":   ("WordPress: list posts of one category sorted by date with WP_Query, 'cat' => 12, 'orderby' => 'date'. "
+                 "Use get_categories() to loop all categories.", ["wordpress"], "2025-02-10"),
+  "wp_update":  ("Bulk move posts to a new category in WordPress: wp_set_post_categories($id, [5]) inside a loop.",
+                 ["adabala.com"], "2025-06-01"),
+  "sms_arch":   ("AI-Powered SMS Organizer Architecture. Sandeshika reads SMS, classifies bank, OTP and promo messages, "
+                 "and sends them to the on-device model.", ["sandeshika"], "2025-09-01"),
+  "about":      ("About Page **About Adabala** ![Adabala Logo] Infrastructure leader, photographer and writer.", ["adabala.com"], "2024-11-02"),
+  "nagaram":    ("Nagaram HC: Tasks to be done\n- [ ] Plumber\n- [x] Electrician\n- [ ] Paint the gate", ["home"], "2026-10-12"),
+  "simile":     ("Simile: A simile is a direct comparison between two things using like or as.", ["english"], "2023-08-20"),
+  "k8s":        ("Kubernetes: roll a deployment with kubectl rollout, check logs with kubectl logs -f.",
+                 ["work"], "2025-04-04"),
+  "passport":   ("Passport renewal: book slot on Passport Seva, carry old passport, Aadhaar and address proof.",
+                 ["personal"], "2026-01-15"),
+  "wifi":       ("Home WiFi password is in the router sticker; guest network password changed in June.", ["home"], "2026-06-10"),
+  "car_old":    ("Car: decided to keep the Duster for two more years, service due in March.", ["car"], "2025-12-01"),
+  "car_new":    ("Car: changed my mind, selling the Duster in January and looking at an EV.", ["car"], "2026-11-20"),
+  "fedora":     ("Fedora in proot on the phone: proot-distro login fedora --user adabalap, then run qs-deploy.",
+                 ["fedora"], "2026-11-22"),
+  "meeting":    ("Meeting with Ravi tomorrow at 10 about the GCC hiring plan.", ["work"], "2026-12-22"),
+  "recipe":     ("Pesarattu: soak green gram overnight, grind with ginger and green chilli.", ["food"], "2025-01-05"),
+  "telugu":     ("పాదరసం యాప్ కోసం తెలుగు నోట్స్: ఉదయం ధ్యానం, సాయంత్రం నడక.", ["telugu"], "2026-02-02"),
+}
+ID = {}
+for k, (body, tags, day) in CORPUS.items():
+    nid = cl.post("/api/notes", json={"body": body}).get_json()["id"]
+    c.execute("UPDATE notes SET created_at=? WHERE id=?", (day + "T10:00:00.000Z", nid))
+    for t in tags: c.execute("INSERT INTO tags (note_id, tag) VALUES (?,?)", (nid, t))
+    c.commit(); ID[k] = nid
+KEY = {v: k for k, v in ID.items()}
+
+# question, notes that should be in the top 3, notes that must not be shown as matches
+CASES = [
+  ("How to catagory for wp",                 {"wp_id", "wp_query", "wp_update"}, {"sms_arch", "simile", "nagaram"}),
+  ("notes on wordpress categories",          {"wp_id", "wp_query", "wp_update"}, {"sms_arch", "simile"}),
+  ("wp functions",                           {"wp_id"},                          {"sms_arch", "simile"}),
+  ("k8s rollout",                            {"k8s"},                            {"sms_arch"}),
+  ("what's pending at nagaram",              {"nagaram"},                        {"sms_arch", "simile"}),
+  ("wordpress categries",                    {"wp_id", "wp_query"},              {"sms_arch", "about"}),
+  ("pasport renewal documents",              {"passport"},                       {"wifi"}),
+  ("wifi pasword",                           {"wifi"},                           {"passport"}),
+  ("mtg with ravi",                     {"meeting"},                        {"sms_arch"}),
+  ("fedora proot",                           {"fedora"},                         {"sms_arch"}),
+  ("what did I decide about the car",        {"car_new"},                        {"sms_arch"}),
+  ("quantum chromodynamics lecture",         set(),                              set(CORPUS)),
+]
+
+import math, hashlib, struct, re
+from unittest.mock import patch
+DIM = 256
+def emb(text):
+    """A stand-in for a real embedder: word pieces (character trigrams), so a typo
+    lands near its word and unrelated notes still score a little, as real ones do."""
+    v = [0.0] * DIM
+    for w in re.findall(r"[^\W_]+", (text or "").lower()):
+        p = f"#{w}#"
+        for k in range(len(p) - 2):
+            v[int(hashlib.md5(p[k:k+3].encode()).hexdigest()[:8], 16) % DIM] += 1
+    n = math.sqrt(sum(x * x for x in v)) or 1
+    return [x / n for x in v]
+for k, nid in ID.items():
+    c.execute("INSERT INTO note_chunks (id,note_id,idx,text,embedding,model,body_hash) VALUES (?,?,?,?,?,?,?)",
+              (f"{nid}:0", nid, 0, CORPUS[k][0], struct.pack(f"<{DIM}f", *emb(CORPUS[k][0])), "tri", "h"))
+c.execute("INSERT OR REPLACE INTO settings (key,value) VALUES ('embed_active',?)",
+          (json.dumps({"model": "tri", "dim": DIM, "profile": {"floor_search": 0.1, "floor_ask": 0.1}}),))
+c.commit()
+fake_qi = lambda t: {"embedding": emb(t), "model": "tri", "dim": DIM}
+
+def ask(q, **kw):
+    return cl.post("/api/ask", json={"question": q, "mode": "notes", **kw}).get_json()
+
+def score(label):
+    hits = junk = 0
+    print(f"\n▸ Scores, {label}")
+    for q, want, bad in CASES:
+        r = ask(q)
+        got = [KEY.get(e["id"], e["id"]) for e in r.get("retrieved", [])]
+        shown = [KEY.get(e["id"], e["id"]) for e in (r.get("notes") if "notes" in r else r.get("retrieved") or [])
+                 if e.get("level", "related") in ("strong", "related")]
+        top3 = got[:3]
+        ok = (not want and not shown) or bool(want & set(top3))
+        j = sorted(set(shown) & bad)
+        hits += ok; junk += bool(j)
+        sf = r.get("searched_for")
+        print(f"  {'✓' if ok else '✗'} {q:34} top3={top3}" + (f"  junk={j}" if j else "")
+              + (f"  also searched: {sf}" if sf else "") + (f"  [{r.get('intent')}]" if r.get("intent") else ""))
+    print(f"  hit@3 {hits}/{len(CASES)}   junk shown {junk}/{len(CASES)}")
+    return hits, junk
+import re
+with patch.object(qs.search, "_embed_query_info", return_value=None):
+    kh, kj = score("keyword only (no embedder)")
+with patch.object(qs.search, "_embed_query_info", side_effect=fake_qi):
+    vh, vj = score("hybrid (words + meaning)")
+if os.environ.get("BASELINE"):
+    sys.exit(0)
+
+print("\n▸ Targets")
+for lab, h, j in (("keyword", kh, kj), ("hybrid", vh, vj)):
+    check(f"{lab}: every hard question finds an expected note in its top three", h == len(CASES), f"{h}/{len(CASES)}")
+    check(f"{lab}: no unrelated note is shown as a match", j == 0, f"{j} question(s) with junk")
+_p = patch.object(qs.search, "_embed_query_info", side_effect=fake_qi); _p.start()
+r = ask("How to catagory for wp")
+check("the repaired question is shown ('Searched for …')", "category" in (r.get("searched_for") or "") and "wordpress" in (r.get("searched_for") or ""),
+      repr(r.get("searched_for")))
+row = c.execute("SELECT question FROM ask_requests WHERE id=?", (r["request_id"],)).fetchone()
+check("…and the person's own words are kept", row[0] == "How to catagory for wp", row[0])
+check("…and it is still answered (a how-to is a question, not a find)", r.get("intent") == "ask" and r.get("status") == "pending")
+check("…with the notes on it shown at once, each with an honest label",
+      r.get("notes") and all(n.get("level") in ("strong", "related") for n in r["notes"])
+      and KEY.get(r["notes"][0]["id"]) in ("wp_id", "wp_query", "wp_update"), str([(KEY.get(n["id"]), n.get("level")) for n in r.get("notes", [])]))
+r2 = ask("How to catagory for wp", exact=True)
+check("'Search only what I typed' turns the repair off", not r2.get("searched_for"))
+r = ask("wp functions")
+check("shorthand only expands to words the notes use", "wordpress" in (r.get("searched_for") or ""))
+r = ask("wifi pasword")
+check("a bare-words question is a find", r.get("intent") == "find" and r.get("status") == "done")
+r = ask("wifi pasword", intent="ask")
+check("'Ask about these' answers the same words", r.get("intent") == "ask" and r.get("status") == "pending")
+r = ask("what's pending at nagaram")
+n0 = (r.get("notes") or [{}])[0]
+check("pending: the matched note's open items come along", r.get("intent") == "pending" and "Plumber" in (n0.get("open") or []), str(n0)[:200])
+r = ask("show my notes on wordpress")
+check("'show my notes on …' is a find: notes now, no model call", r.get("intent") == "find" and r.get("status") == "done"
+      and {KEY.get(n["id"]) for n in r.get("notes", [])} >= {"wp_query"}, json.dumps({k: r.get(k) for k in ("intent", "status")}))
+r = ask("what did I decide about the car")
+ctx = json.loads(c.execute("SELECT context_json FROM ask_requests WHERE id=?", (r["request_id"],)).fetchone()[0])
+check("notes reach the model with their dates (so the newest decision wins)", all(e.get("date") for e in ctx), str([e.get("date") for e in ctx]))
+check("…newest first among equally relevant notes", [KEY.get(e["id"]) for e in ctx][:2] == ["car_new", "car_old"], str([KEY.get(e["id"]) for e in ctx]))
+r = ask("quantum chromodynamics lecture")
+check("nothing related: an honest 'nothing in your notes', no model call", r.get("status") == "done" and not r.get("notes"), str(r)[:160])
+
+# ── the screen ──────────────────────────────────────────────────────────────
+# Unit check of the meaning-only rule a hash embedder can't exercise end to end.
+import server.askq as aq
+check("meaning only, no asked word anywhere, standing out: related (a question in other words)",
+      aq.level(0, 2, "vec", 1.0, 0.8, None, False, standout=0.6) == "related")
+check("meaning only, but not standing out from the notebook: not shown", aq.level(0, 2, "vec", 1.0, 0.5, None, False, standout=0.6) == "weak")
+check("meaning only, while other notes have the words and are closer: not shown",
+      aq.level(0, 2, "vec", 1.0, 0.5, 0.7, True) == "weak")
+check("most of the asked things in the note: strong; some: related",
+      aq.level(2, 3, "kw", None, None, None, True) == "strong" and aq.level(1, 3, "kw", None, None, None, True) == "related")
+check("'categories' when the notes say 'category'", aq._correct(["category"], {"category": 3}, "categories") == "category")
+check("a typo is fixed to the person's most used close word",
+      aq._correct(["catalog", "category"], {"category": 9, "catalog": 1}, "catagory") == "category")
+_d = sqlite3.connect(db_path); _d.row_factory = sqlite3.Row
+check("no repair for words the notes contain, or words it can't place", aq.parse(_d, "category zzqxv")["changes"] == [])
+
+import threading, time
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    sync_playwright = None
+if sync_playwright:
+    PORT = 5471
+    threading.Thread(target=lambda: qs.app.run(port=PORT, threaded=True, use_reloader=False), daemon=True).start(); time.sleep(1.2)
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(); pg = b.new_page(viewport={"width": 393, "height": 851})
+        errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.add_init_script("try{localStorage.setItem('hg_tour','1')}catch(e){}")
+        pg.goto(f"http://127.0.0.1:{PORT}/"); pg.wait_for_timeout(1500)
+        print("\n▸ On screen")
+        pg.evaluate("setAskMode(true)"); pg.wait_for_timeout(200)
+        pg.evaluate("askQuestion('How to catagory for wp')"); pg.wait_for_timeout(900)
+        card = pg.locator("#askTurn0").inner_text()
+        check("the repair is shown under the question", "Also searched for" in card and "category" in card, card[:200])
+        check("the notes on it are shown while the answer is written", "Notes on this" in card and pg.locator("#askTurn0 .ask-note").count() >= 2, card[:300])
+        check("…with labels, never a percentage", "%" not in card and ("Strong match" in card or "Related" in card))
+        # The agent answers, citing its own numbers 3 then 1: the screen numbers them 1, 2.
+        rid = pg.evaluate("S.askActive.id")
+        ctx = json.loads(c.execute("SELECT context_json FROM ask_requests WHERE id=?", (rid,)).fetchone()[0])
+        cl.post("/api/ask/answer", json={"request_id": rid, "status": "done",
+                "answer": "Hover the category's edit link to see its ID [3]. Loop them with get_categories() [1].",
+                "cited_note_ids": [ctx[0]["id"], ctx[2]["id"]]})
+        pg.evaluate("pollAsk(S.askActive)"); pg.wait_for_timeout(700)
+        sups = pg.locator("#askTurn0 .ask-ref").all_inner_texts()
+        nums = pg.locator("#askTurn0 .rc-n").all_inner_texts()
+        check("citations are numbered 1, 2 in the order the answer uses them", sups == ["1", "2"] and nums == ["1", "2"], f"{sups} {nums}")
+        first = pg.locator("#askTurn0 .ask-ref-card").first.inner_text()
+        check("…and source 1 is the note the first sentence cites", ctx[2]["title"][:12] in first, first[:80])
+        check("the notes it read but didn't cite are listed by label, not hidden behind a %", "Also on this" in pg.locator("#askTurn0").inner_text())
+        check("'Ask beyond my notes' is offered", pg.locator("#askTurn0 [data-ask-beyond]").count() == 1)
+        pg.locator("#askTurn0 [data-ask-beyond]").click(); pg.wait_for_timeout(700)
+        last = c.execute("SELECT mode, question FROM ask_requests ORDER BY rowid DESC LIMIT 1").fetchone()
+        check("…and asks the same question in Chat, as a follow-up turn", tuple(last) == ("chat", "How to catagory for wp")
+              and pg.locator(".ask-turn").count() == 2, str(tuple(last)))
+        check("a follow-up no longer throws (it read the mode before setting it)", not errs, "; ".join(errs)[:200])
+        pg.evaluate("exitAskMode(); setAskMode(true)"); pg.wait_for_timeout(200)
+        pg.evaluate("askQuestion('show my notes on wordpress')"); pg.wait_for_timeout(900)
+        card = pg.locator("#askTurn0").inner_text()
+        check("a find shows the notes with the passage that matched, at once", "notes on this" in card
+              and pg.locator("#askTurn0 .an-sn mark").count() >= 1 and pg.locator("#askTurn0 .ask-think").count() == 0, card[:200])
+        check("…and offers to answer from them", pg.locator("#askTurn0 [data-ask-these]").count() == 1)
+        pg.locator("#askTurn0 .ask-note").first.click(); pg.wait_for_timeout(700)
+        check("a note in the list opens", pg.evaluate("S.cur && S.cur.id") in ID.values())
+        pg.goto(f"http://127.0.0.1:{PORT}/"); pg.wait_for_timeout(1200)
+        pg.evaluate("setAskMode(true)"); pg.evaluate("askQuestion('wifi pasword')"); pg.wait_for_timeout(800)
+        pg.locator("#askTurn0 [data-ask-exact]").click(); pg.wait_for_timeout(800)
+        card = pg.locator("#askTurn0").inner_text()
+        check("'Search only what I typed' searches the words as typed", "Also searched for" not in card
+              and pg.evaluate("S.askActive.exact"), card[:160])
+        if os.environ.get("SHOTS"):
+            pg.evaluate("setAskMode(true)"); pg.evaluate("askQuestion('How to catagory for wp')"); pg.wait_for_timeout(900)
+            pg.screenshot(path=os.environ["SHOTS"] + "/ask_strip.png")
+            pg.evaluate("exitAskMode(); setAskMode(true)"); pg.evaluate("askQuestion('show my notes on wordpress')"); pg.wait_for_timeout(900)
+            pg.screenshot(path=os.environ["SHOTS"] + "/ask_find.png")
+        check("no script errors", not errs, "; ".join(errs)[:200])
+        b.close()
+
+print(f"\n{P}/{P+F} passed" + ("  all green ✨" if not F else ""))
+sys.exit(1 if F else 0)

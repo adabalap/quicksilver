@@ -114,5 +114,16 @@ class Never(FakeMedha):
 e = Never()
 check("Write returns nothing after a bounded number of tries (no loop)", e.write("x", notes) == "" and len(e.calls) <= 3, str(len(e.calls)))
 
+# 23 Dec: "what did I decide about the car" needs to know which note is newest.
+dated = e._fit_ask_context("q", [{"title": "Car", "text": "Selling the Duster.", "date": "2026-11-20T10:00:00.000Z"},
+                                 {"title": "Car plan", "text": "Keep it.", "date": "2025-12-01T10:00:00Z"},
+                                 {"title": "Undated", "text": "x"}, {"title": "Bad", "text": "y", "date": "2026-13-01"}])
+check("each note reaches the model with the date it was written", "### [1] Car (20 Nov 2026)" in dated
+      and "### [2] Car plan (1 Dec 2025)" in dated, dated[:120])
+check("a note without a usable date has no date (not a wrong one)", "### [3] Undated\n" in dated and "### [4] Bad\n" in dated)
+import memos_daemon.prompt as _pr
+check("the Ask rules ask for the gap and for the newest note", "Your notes don't say" in _pr.ASK_SYSTEM_PROMPT
+      and "newest" in _pr.ASK_SYSTEM_PROMPT)
+
 print(f"\n{P}/{P+F} passed" + ("  all green ✨" if not F else ""))
 sys.exit(1 if F else 0)

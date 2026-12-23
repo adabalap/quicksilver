@@ -326,14 +326,23 @@ document.addEventListener("click", async e=>{
     if (c2){ c2.scrollIntoView({block:"center",behavior:"smooth"});
       c2.classList.remove("flash"); void c2.offsetWidth; c2.classList.add("flash"); }
     return; }
+  const exb = t.closest("[data-ask-exact]"), bey = t.closest("[data-ask-beyond]"), these = t.closest("[data-ask-these]");
+  if (exb || bey || these){
+    const a = S.askThread[(exb||bey||these).dataset.askExact ?? (exb||bey||these).dataset.askBeyond ?? (exb||bey||these).dataset.askThese];
+    if (!a) return;
+    if (exb) await askQuestion(a.question, false, null, {exact:true});
+    else if (bey) await askQuestion(a.question, true, null, {kind:"chat"});
+    else await askQuestion(a.question, false, null, {intent:"ask", exact:a.exact});
+    return; }
+  const askNote = t.closest(".ask-note[data-id]");
+  if (askNote){ await openDetail(askNote.dataset.id); return; }
   const askAct = t.closest(".ask-more[data-act]");
   if (askAct && S.askThread[askAct.dataset.t]){
     const turn = S.askThread[askAct.dataset.t], act = askAct.dataset.act;
     if (act==="more-refs") turn.moreOpen = true;
-    if (act==="show-others") turn.otherOpen = true;
-    if (act==="hide-others") turn.otherOpen = false;
+    if (act==="more-notes") turn.notesOpen = true;
     renderAskPanel(); return; }
-  const refCard = t.closest(".ask-ref-card[data-id], .ask-other[data-id]");
+  const refCard = t.closest(".ask-ref-card[data-id]");
   if (refCard){ await openDetail(refCard.dataset.id); return; }
   if (t.closest("#refreshBtn")){
     $("refreshBtn").classList.add("spin"); await refreshAll();
