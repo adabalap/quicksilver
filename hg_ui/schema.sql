@@ -188,6 +188,18 @@ CREATE INDEX IF NOT EXISTS idx_ask_status ON ask_requests(status);
 -- qs_client.index_note_chunks). One row per ~500-char chunk, tagged with the
 -- embedding model so vectors from different models are never compared.
 -- body_hash identifies what the chunks were built from; unchanged -> no re-embed.
+-- What a note is about, in search words: the agent's title and summary, other
+-- words for its topic, and the shorthand it uses with full forms (hg_agent
+-- about.py). Indexed by notes_about_fts (server/fts.py); Ask learns the
+-- person's shorthand from `expansions`.
+CREATE TABLE IF NOT EXISTS note_aka (
+    id INTEGER PRIMARY KEY,
+    note_id TEXT NOT NULL UNIQUE REFERENCES notes(id) ON DELETE CASCADE,
+    aka TEXT NOT NULL DEFAULT '[]', expansions TEXT NOT NULL DEFAULT '{}',
+    text TEXT NOT NULL DEFAULT '', src_hash TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    made_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+
 CREATE TABLE IF NOT EXISTS note_chunks (
     id          TEXT PRIMARY KEY,
     note_id     TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,

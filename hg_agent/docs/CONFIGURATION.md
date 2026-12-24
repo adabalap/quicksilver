@@ -211,6 +211,7 @@ the database and take effect at once.
 | `reminder_dupe_similarity` | `0.68` | Two reminders on the same date for one note are treated as the same when their titles are at least this similar, so a reworded reminder does not pile up. | `0.68` |
 | `reindex_boot_seconds` | `30` | Seconds after start before the first catch-up indexing pass. | `30` |
 | `reindex_boot_limit` | `50` | Most notes indexed in that first pass. | `50` |
+| `about_enabled` | `true` | In the background, write each note's search words: other words for its topic and the full forms of its shorthand (one short model call per note, yielding to your own work), so search finds a note by what it is about. | `true` |
 
 ## Photos, voice notes, sketches and videos
 

@@ -111,6 +111,52 @@ class IndexingMixin:
             log.info(f"  🔎 indexed {done} note(s) — {p['done']}/{p['total']} on '{p['model']}'")
         return done
 
+    def _about_batch(self, max_seconds: float = 25.0, limit: int = 4) -> int:
+        """Write what a few notes are about, in search words (about.py), in a time-boxed
+        slice: yields to queued work (enrichment, Ask) and to the thermal guard, like
+        the index catch-up. Each note is then re-indexed with those words."""
+        if self._backend != "quicksilver" or not self.cfg.get("about_enabled", True):
+            return 0
+        from .. import about
+        done, t0 = 0, time.time()
+        fails = getattr(self, "_about_fails", None)
+        if fails is None:
+            fails = self._about_fails = {}
+        for nid in self.memos.notes_needing_about(limit):
+            if not self.running or time.time() - t0 > max_seconds:
+                break
+            if hasattr(self, "_q") and self._q.qsize() > 0:
+                break                          # the person's own work comes first
+            try:
+                if self.cfg.get("thermal_enabled") and self.thermal.read_celsius() is not None \
+                        and self.thermal.read_celsius() >= self.cfg.get("thermal_hot_celsius", 47):
+                    break
+                src = self.memos.about_source(nid)
+                if not src:
+                    continue
+                h = about.src_hash(src["title"], src["summary"], src["tags"], src["body"])
+                raw = self.gemma.complete(about.build_prompt(src["title"], src["tags"], src["summary"], src["body"]),
+                                          max_tokens=160, system_prompt=about.ABOUT_PROMPT)
+                if not (raw or "").strip():
+                    # The model didn't answer (busy, away). Try again later; after three
+                    # tries keep the title and summary alone, so the list drains.
+                    fails[nid] = fails.get(nid, 0) + 1
+                    if fails[nid] < 3:
+                        break
+                    fails.pop(nid, None)
+                aka, exp = about.parse(raw, src["body"], src["title"])
+                self.memos.write_about(nid, aka, exp, about.compose_text(src["title"], src["summary"], aka, exp), h,
+                                       getattr(self.gemma, "name", type(self.gemma).__name__))
+                done += 1
+                self._index_quietly(nid)       # the passages carry the new words
+            except Exception as e:
+                log.warning(f"about-words failed for {nid}: {e}")
+                if "locked" in str(e).lower():
+                    break
+        if done:
+            log.info(f"  🏷  search words for {done} note(s)")
+        return done
+
     def _backfill_embeddings(self):
         """Startup: publish the active model, then index. The first slice runs
         inline (so a small corpus is searchable immediately); the rest continues

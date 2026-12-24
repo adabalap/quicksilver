@@ -2,7 +2,7 @@
 import sqlite3
 
 from .core import BASE_DIR, DB_PATH, notes_updated_trigger, app, get_db, log
-from .fts import _init_fts
+from .fts import _init_about_fts, _init_fts
 from .highlights import _migrate_highlights
 
 
@@ -426,6 +426,7 @@ def init_db():
             db.execute("DELETE FROM tags WHERE tag <> lower(tag)")
             db.commit()
             _init_fts(db)
+            _init_about_fts(db)
             try: _migrate_highlights(db)
             except Exception as e: log.warning(f"highlight migration skipped: {e}")
             try:                          # garbled Telugu titles from an old agent fallback (server/textfix.py)

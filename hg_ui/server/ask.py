@@ -259,7 +259,11 @@ def _judge(db, qp: dict, ids: list, rinfo: dict, intent: str, standout=None) -> 
         title = db.execute("SELECT title FROM enrichments WHERE note_id=?", (nid,)).fetchone()
         tr = " ".join(t[0] or "" for t in db.execute(
             "SELECT transcript FROM attachments WHERE note_id=? AND transcript<>''", (nid,)))
-        text = " ".join([(title[0] if title else "") or "", r["body"] or "", " ".join(tags), tr])
+        try:                              # what the agent says it is about counts as evidence too
+            ak = db.execute("SELECT text FROM note_aka WHERE note_id=?", (nid,)).fetchone()
+        except Exception:
+            ak = None
+        text = " ".join([(title[0] if title else "") or "", r["body"] or "", " ".join(tags), tr, (ak[0] if ak else "") or ""])
         hit, total, terms = askq.coverage(groups, text)
         rows[nid] = {"hit": hit, "total": total, "terms": terms, "body": r["body"] or "",
                      "date": r["created_at"] or ""}

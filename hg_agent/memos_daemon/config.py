@@ -371,6 +371,7 @@ DEFAULT_CONFIG = {
     "job_lease_seconds": 1200,
     "job_backoff_seconds": [30, 120, 600],
     "reindex_boot_seconds": 30,
+    "about_enabled": True,            # write search words (other names, shorthand) for each note in the background
     "reindex_boot_limit": 50,
 
     # Photos, voice notes and sketches (see media.py). The agent transcribes

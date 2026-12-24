@@ -183,6 +183,7 @@ class SourcesMixin:
                     log.debug(f"calendar deletions skipped: {e}")
                 try:
                     self._reindex_batch()          # passage index catch-up (bounded, thermal-aware)
+                    self._about_batch()            # search words for a few notes (bounded, yields)
                     # Pruning removes jobs days old: hourly is plenty, and minutely was
                     # a write transaction every minute of the day for nothing to delete.
                     if now - last_prune >= 3600:

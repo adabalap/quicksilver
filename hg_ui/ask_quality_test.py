@@ -28,8 +28,8 @@ import sqlite3
 c = sqlite3.connect(db_path)
 
 CORPUS = {
-  "wp_id":      ("function.php: you can exclude a specific category from the home page. Hover on the category's edit "
-                 "link and you will see the URL at the bottom with the category ID.", ["adabala.com"], "2024-03-06"),
+  "wp_id":      ("fn.php excl cat frm home pg. hover on the cat edit link, url at the bottom shows the cat ID",
+                 ["adabala.com"], "2024-03-06"),
   "wp_query":   ("WordPress: list posts of one category sorted by date with WP_Query, 'cat' => 12, 'orderby' => 'date'. "
                  "Use get_categories() to loop all categories.", ["wordpress"], "2025-02-10"),
   "wp_update":  ("Bulk move posts to a new category in WordPress: wp_set_post_categories($id, [5]) inside a loop.",
@@ -39,7 +39,7 @@ CORPUS = {
   "about":      ("About Page **About Adabala** ![Adabala Logo] Infrastructure leader, photographer and writer.", ["adabala.com"], "2024-11-02"),
   "nagaram":    ("Nagaram HC: Tasks to be done\n- [ ] Plumber\n- [x] Electrician\n- [ ] Paint the gate", ["home"], "2026-10-12"),
   "simile":     ("Simile: A simile is a direct comparison between two things using like or as.", ["english"], "2023-08-20"),
-  "k8s":        ("Kubernetes: roll a deployment with kubectl rollout, check logs with kubectl logs -f.",
+  "k8s":        ("k8s: roll a deployment with kubectl rollout, check logs with kubectl logs -f.",
                  ["work"], "2025-04-04"),
   "passport":   ("Passport renewal: book slot on Passport Seva, carry old passport, Aadhaar and address proof.",
                  ["personal"], "2026-01-15"),
@@ -48,7 +48,7 @@ CORPUS = {
   "car_new":    ("Car: changed my mind, selling the Duster in January and looking at an EV.", ["car"], "2026-11-20"),
   "fedora":     ("Fedora in proot on the phone: proot-distro login fedora --user adabalap, then run qs-deploy.",
                  ["fedora"], "2026-11-22"),
-  "meeting":    ("Meeting with Ravi tomorrow at 10 about the GCC hiring plan.", ["work"], "2026-12-22"),
+  "meeting":    ("Mtg w Ravi tmrw 10am re GCC hiring plan.", ["work"], "2026-12-22"),
   "recipe":     ("Pesarattu: soak green gram overnight, grind with ginger and green chilli.", ["food"], "2025-01-05"),
   "telugu":     ("పాదరసం యాప్ కోసం తెలుగు నోట్స్: ఉదయం ధ్యానం, సాయంత్రం నడక.", ["telugu"], "2026-02-02"),
 }
@@ -60,17 +60,46 @@ for k, (body, tags, day) in CORPUS.items():
     c.commit(); ID[k] = nid
 KEY = {v: k for k, v in ID.items()}
 
+# What the agent writes for these notes in the background (hg_agent about.py):
+# its title and summary, other words for the topic, the shorthand each note uses.
+AGENT = {
+  "wp_id":     ("Exclude a WordPress category from the home page", ["WordPress", "category ID", "home page"],
+                {"cat": "category", "pg": "page", "excl": "exclude", "fn": "function"}),
+  "wp_update": ("Bulk move WordPress posts to a category", ["blog posts"], {"wp": "WordPress"}),
+  "k8s":       ("Rolling a Kubernetes deployment", ["Kubernetes", "container logs"], {"k8s": "Kubernetes"}),
+  "meeting":   ("Meeting with Ravi about GCC hiring", ["meeting", "recruitment"], {"mtg": "meeting", "tmrw": "tomorrow"}),
+}
+def agent_words():
+    for k, (title, aka, exp) in AGENT.items():
+        text = "\n".join([title, " · ".join(aka)] + [f"{a} {b}" for a, b in exp.items()])
+        c.execute("INSERT INTO note_aka (note_id, aka, expansions, text, src_hash) VALUES (?,?,?,?,'a1:x') "
+                  "ON CONFLICT(note_id) DO UPDATE SET aka=excluded.aka, expansions=excluded.expansions, text=excluded.text",
+                  (ID[k], json.dumps(aka), json.dumps(exp), text))
+    c.commit()
+
+print("▸ Before the agent has written search words")
+r0 = cl.post("/api/ask", json={"question": "wp functions", "mode": "notes"}).get_json()
+check("no shorthand is expanded that the person's notes haven't taught (no built-in list)",
+      not r0.get("searched_for") or "wordpress" not in r0["searched_for"], r0.get("searched_for"))
+r0 = cl.post("/api/ask", json={"question": "wordpress category", "mode": "notes"}).get_json()
+check("a note written in shorthand can't be found by its topic yet",
+      ID["wp_id"] not in [e["id"] for e in r0.get("retrieved", [])])
+agent_words()
+
 # question, notes that should be in the top 3, notes that must not be shown as matches
 CASES = [
   ("How to catagory for wp",                 {"wp_id", "wp_query", "wp_update"}, {"sms_arch", "simile", "nagaram"}),
   ("notes on wordpress categories",          {"wp_id", "wp_query", "wp_update"}, {"sms_arch", "simile"}),
   ("wp functions",                           {"wp_id"},                          {"sms_arch", "simile"}),
   ("k8s rollout",                            {"k8s"},                            {"sms_arch"}),
+  ("kubernetes logs",                        {"k8s"},                            {"sms_arch"}),
+  ("wordpress category",                     {"wp_id"},                          {"sms_arch", "about"}),
   ("what's pending at nagaram",              {"nagaram"},                        {"sms_arch", "simile"}),
   ("wordpress categries",                    {"wp_id", "wp_query"},              {"sms_arch", "about"}),
   ("pasport renewal documents",              {"passport"},                       {"wifi"}),
   ("wifi pasword",                           {"wifi"},                           {"passport"}),
-  ("mtg with ravi",                     {"meeting"},                        {"sms_arch"}),
+  ("mtg with ravi",                           {"meeting"},                        {"sms_arch"}),
+  ("meeting with ravi tomorrow",             {"meeting"},                        {"sms_arch"}),
   ("fedora proot",                           {"fedora"},                         {"sms_arch"}),
   ("what did I decide about the car",        {"car_new"},                        {"sms_arch"}),
   ("quantum chromodynamics lecture",         set(),                              set(CORPUS)),
@@ -92,6 +121,10 @@ def emb(text):
 for k, nid in ID.items():
     c.execute("INSERT INTO note_chunks (id,note_id,idx,text,embedding,model,body_hash) VALUES (?,?,?,?,?,?,?)",
               (f"{nid}:0", nid, 0, CORPUS[k][0], struct.pack(f"<{DIM}f", *emb(CORPUS[k][0])), "tri", "h"))
+    if k in AGENT:                         # the agent's whole-note passage, as hg_agent indexes it
+        whole = AGENT[k][0] + "\n" + " ".join(AGENT[k][1] + list(AGENT[k][2].values()))
+        c.execute("INSERT INTO note_chunks (id,note_id,idx,text,embedding,model,body_hash) VALUES (?,?,?,?,?,?,?)",
+                  (f"{nid}:about", nid, -1, whole, struct.pack(f"<{DIM}f", *emb(whole)), "tri", "h"))
 c.execute("INSERT OR REPLACE INTO settings (key,value) VALUES ('embed_active',?)",
           (json.dumps({"model": "tri", "dim": DIM, "profile": {"floor_search": 0.1, "floor_ask": 0.1}}),))
 c.commit()
@@ -141,6 +174,11 @@ check("…with the notes on it shown at once, each with an honest label",
       and KEY.get(r["notes"][0]["id"]) in ("wp_id", "wp_query", "wp_update"), str([(KEY.get(n["id"]), n.get("level")) for n in r.get("notes", [])]))
 r2 = ask("How to catagory for wp", exact=True)
 check("'Search only what I typed' turns the repair off", not r2.get("searched_for"))
+r = ask("wordpress category", intent="ask")
+ctx = json.loads(c.execute("SELECT context_json FROM ask_requests WHERE id=?", (r["request_id"],)).fetchone()[0])
+ex = next((e for e in ctx if e["id"] == ID["wp_id"]), {})
+check("a note found by the agent's words is quoted in its own words, not the agent's", ex.get("text", "").startswith("fn.php"),
+      ex.get("text", "")[:80])
 r = ask("wp functions")
 check("shorthand only expands to words the notes use", "wordpress" in (r.get("searched_for") or ""))
 r = ask("wifi pasword")

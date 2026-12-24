@@ -6,8 +6,9 @@ they meant, and what kind of answer they want.
 instead of showing the notes. Three parts, all deterministic, no model call:
 
 * repair: a misspelt word is corrected against the person's OWN vocabulary
-  (the words in their notes and tags), and common shorthand is expanded when
-  the long form is a word they use ("wp" → "wordpress"). Words they really
+  (the words in their notes, tags, and what the agent says the notes are
+  about), and shorthand is expanded to the full form their own notes use
+  ("wp" → "wordpress"), learned by the agent from those notes. Words they really
   wrote are never changed; a correction is added to the search, shown as
   "Also searched for", and can be turned off for that question.
 * groups: the question's content words, each with its alternatives, so a
@@ -15,6 +16,7 @@ instead of showing the notes. Three parts, all deterministic, no model call:
 * intent: find (show me the notes), pending (what is still open), decide (the
   latest decision: newest note wins), or ask (answer it).
 """
+import json
 import re
 import threading
 import time
@@ -34,22 +36,9 @@ FILLER = frozenset("""note notes wrote written write saved save captured anythin
     search pull read know need want info information details related regarding
     which way ways use using used""".split())
 
-# Shorthand → long form. Applied only when the long form is a word in the person's notes,
-# so an expansion can't drag the search onto a subject they never wrote about.
-SHORTHAND = {
-    "wp": "wordpress", "k8s": "kubernetes", "js": "javascript", "ts": "typescript",
-    "py": "python", "db": "database", "repo": "repository", "env": "environment",
-    "config": "configuration", "cfg": "configuration", "auth": "authentication",
-    "infra": "infrastructure", "prod": "production", "dev": "development",
-    "doc": "document", "docs": "documents", "pic": "picture", "pics": "pictures",
-    "tmrw": "tomorrow", "tmr": "tomorrow", "tdy": "today", "yday": "yesterday",
-    "mtg": "meeting", "appt": "appointment", "pwd": "password", "pw": "password",
-    "msg": "message", "msgs": "messages", "addr": "address", "num": "number",
-    "acct": "account", "amt": "amount", "govt": "government",
-    "dept": "department", "mgr": "manager", "bday": "birthday",
-    "wknd": "weekend", "hyd": "hyderabad", "blr": "bangalore", "bom": "mumbai",
-    "fb": "facebook", "yt": "youtube", "gh": "github", 
-}
+# Shorthand is learned, not listed: the agent records the shorthand each note uses
+# with its full form (note_aka.expansions, hg_agent about.py), so "wp" means
+# WordPress to someone who writes about WordPress, and nothing to anyone else.
 
 PENDING_WORDS = frozenset("""pending open left outstanding todo todos unfinished remaining
     undone overdue incomplete""".split())
@@ -69,7 +58,7 @@ def _plain(w):
 
 # ── the person's vocabulary ─────────────────────────────────────────────────
 _vlock = threading.Lock()
-_vcache = {"key": None, "at": 0.0, "words": [], "freq": {}}
+_vcache = {"key": None, "at": 0.0, "words": [], "freq": {}, "short": {}}
 
 def _vocab_rows(db):
     """(word, doc count) for every word in the person's notes and tags."""
@@ -88,13 +77,46 @@ def _vocab_rows(db):
     for r in db.execute("SELECT LOWER(tag), COUNT(*) FROM tags GROUP BY LOWER(tag)"):
         for w in _words(r[0]):
             freq[w] = freq.get(w, 0) + int(r[1])
+    try:                                   # what the agent says the notes are about
+        for r in db.execute("SELECT text FROM note_aka WHERE text<>''"):
+            for w in set(_words(r[0])):
+                freq[w] = freq.get(w, 0) + 1
+    except Exception:
+        pass
     return freq
+
+def _learned_shorthand(db):
+    """{short: full form} from the shorthand the agent found in the person's notes.
+    When notes disagree, the full form most notes use wins; it is kept to one word
+    or a phrase's first word as the search alternative ("wordpress")."""
+    votes = {}
+    try:
+        rows = db.execute("SELECT expansions FROM note_aka WHERE expansions NOT IN ('', '{}')").fetchall()
+    except Exception:
+        return {}
+    for r in rows:
+        try:
+            e = json.loads(r[0])
+        except Exception:
+            continue
+        if not isinstance(e, dict):
+            continue
+        for k, v in e.items():
+            if isinstance(k, str) and isinstance(v, str):
+                k, v = k.lower().strip(), " ".join(_words(v))
+                if k and v and k != v:
+                    votes.setdefault(k, {}); votes[k][v] = votes[k].get(v, 0) + 1
+    return {k: max(vs, key=lambda x: (vs[x], -len(x))) for k, vs in votes.items()}
 
 def vocab(db):
     """Sorted word list and doc-frequency map, cached until the notes change."""
     try:
         k = tuple(db.execute("SELECT COUNT(*), MAX(updated_at) FROM notes").fetchone())
         k = k + tuple(db.execute("SELECT COUNT(*) FROM tags").fetchone())
+        try:
+            k = k + tuple(db.execute("SELECT COUNT(*), MAX(made_at) FROM note_aka").fetchone())
+        except Exception:
+            pass
     except Exception:
         k = None
     with _vlock:
@@ -102,9 +124,15 @@ def vocab(db):
             return _vcache["words"], _vcache["freq"]
     freq = _vocab_rows(db)
     words = sorted(freq)
+    short = _learned_shorthand(db)
     with _vlock:
-        _vcache.update(key=k, at=time.time(), words=words, freq=freq)
+        _vcache.update(key=k, at=time.time(), words=words, freq=freq, short=short)
     return words, freq
+
+def shorthand(db):
+    """The person's learned shorthand (call after vocab(), which fills the cache)."""
+    with _vlock:
+        return dict(_vcache["short"])
 
 def _has_prefix(words, p):
     i = bisect_left(words, p)
@@ -186,6 +214,7 @@ def parse(db, question, exact=False):
         content = [w for w in raw if w not in STOP] or raw
 
     words, freq = vocab(db) if not exact else ([], {})
+    short = shorthand(db) if freq else {}
     groups, changes, seen = [], [], set()
     for w in content:
         if w in seen:
@@ -193,9 +222,12 @@ def parse(db, question, exact=False):
         seen.add(w)
         g = [w]
         if not exact and freq:
-            long = SHORTHAND.get(w)
-            if long and long != w and _known(words, freq, long):
-                g.append(long); changes.append({"from": w, "to": long, "kind": "short"})
+            long = short.get(w)
+            if long and long != w:
+                for x in long.split():
+                    if x not in g and x not in STOP:
+                        g.append(x)
+                changes.append({"from": w, "to": long, "kind": "short"})
             elif _plain(w) and len(w) >= 4 and not _known(words, freq, w):
                 c = _correct(words, freq, w)
                 if c and c != w:

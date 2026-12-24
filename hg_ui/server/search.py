@@ -199,6 +199,20 @@ def _keyword_ranked(db, text, time_filter="", time_params=None):
                 f"WHERE notes_fts MATCH ?{time_filter}{vis} ORDER BY f.rank LIMIT 200",
                 [fts_q] + time_params).fetchall()
             ids = [r["id"] for r in rows]
+            if fts.HAS_ABOUT_FTS:
+                # What the agent says the note is about (title, summary, other words,
+                # full forms of its shorthand), fused with the body hits by rank. A
+                # note written "fn.php excl cat" is found by "wordpress category".
+                arows = db.execute(
+                    f"SELECT n.id FROM notes_about_fts f JOIN note_aka a ON a.id = f.rowid "
+                    f"JOIN notes n ON n.id = a.note_id "
+                    f"WHERE notes_about_fts MATCH ?{time_filter}{vis} ORDER BY f.rank LIMIT 200",
+                    [fts_q] + time_params).fetchall()
+                fused = {}
+                for w, lst in ((1.0, ids), (0.8, [r["id"] for r in arows])):
+                    for pos, i in enumerate(lst):
+                        fused[i] = fused.get(i, 0.0) + w / (60 + pos)
+                ids = sorted(fused, key=lambda i: -fused[i])
             # Tags aren't in the body index; append tag matches so #telecom still
             # finds its notes (after the body hits: a tag is a weaker signal).
             # Per word, not the whole query: "wordpress category" finds #wordpress.
@@ -218,8 +232,9 @@ def _keyword_ranked(db, text, time_filter="", time_params=None):
     like = f"%{text.lower()}%"
     rows = db.execute(
         f"SELECT DISTINCT n.id FROM notes n LEFT JOIN tags t ON t.note_id=n.id "
-        f"WHERE (lower(n.body) LIKE ? OR lower(t.tag) LIKE ?){time_filter}{vis}",
-        [like, like] + time_params).fetchall()
+        f"LEFT JOIN note_aka a ON a.note_id=n.id "
+        f"WHERE (lower(n.body) LIKE ? OR lower(t.tag) LIKE ? OR lower(COALESCE(a.text,'')) LIKE ?){time_filter}{vis}",
+        [like, like, like] + time_params).fetchall()
     ids = [r["id"] for r in rows]
     seen = set(ids)
     return ids + [i for i in _transcript_hits(db, text, time_filter, vis, time_params) if i not in seen]
@@ -310,8 +325,10 @@ def _retrieve(db, text, kw_text, kind, time_filter="", time_params=None):
         if d and "chunk_idx" in d:
             ch = db.execute("SELECT idx, text FROM note_chunks WHERE note_id=? "
                             "AND model=? ORDER BY idx", (i, model)).fetchall()
+            # The whole-note passage (idx -1) is the agent's words, not the note's:
+            # when it wins, quote the note from its start.
             d["chunk_text"] = _rv.excerpt_from_chunks(
-                [(c[0], c[1]) for c in ch], d["chunk_idx"], MAX_ASK_EXCERPT_CHARS)
+                [(c[0], c[1]) for c in ch if c[0] >= 0], max(0, d["chunk_idx"]), MAX_ASK_EXCERPT_CHARS)
     if kind == "ask":
         # The % shown beside a source must agree with its position. Order by that same number: meaning
         # score, plus a bonus when the note also contains the asked words, and a flat 0.6 for a note found
