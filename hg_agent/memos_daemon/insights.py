@@ -7,6 +7,8 @@ from __future__ import annotations
 import hashlib, json, re, time
 from datetime import datetime, timedelta, timezone
 
+from .util import words
+
 DUP_TABLE = """
 CREATE TABLE IF NOT EXISTS dup_suggestions (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -39,7 +41,7 @@ _TITLE_SQL = ("(SELECT title FROM enrichments WHERE note_id=n.id "
 
 # ── duplicates ───────────────────────────────────────────────────────────────
 def _tokens(text: str) -> set:
-    return set(re.findall(r"\w+", (text or "").lower()))
+    return set(words(text))
 
 
 def text_overlap(a: str, b: str) -> tuple[float, float]:

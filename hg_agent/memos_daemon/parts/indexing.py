@@ -111,11 +111,105 @@ class IndexingMixin:
             log.info(f"  🔎 indexed {done} note(s) — {p['done']}/{p['total']} on '{p['model']}'")
         return done
 
+    def _background_ok(self) -> bool:
+        """Is this a good moment for work nobody is waiting for? Not while something is queued, not on
+        a hot phone, and not when it would mean loading the built-in model (AutoEngine.background_ok)."""
+        if hasattr(self, "_q") and self._q.qsize() > 0:
+            return False
+        try:
+            t = self.thermal.read_celsius() if self.cfg.get("thermal_enabled") else None
+            if t is not None and t >= self.cfg.get("thermal_hot_celsius", 47):
+                return False
+        except Exception:
+            pass
+        ok = getattr(self.gemma, "background_ok", None)
+        return bool(ok()) if callable(ok) else True
+
+    def _changes_batch(self, max_seconds: float = 25.0, limit: int = 2) -> int:
+        """Compare a few new notes with the older ones closest to them (evolve.py): did the person
+        change something they wrote before? One short model call per pair, each pair once."""
+        if self._backend != "quicksilver" or not self.cfg.get("changes_enabled", True) or not self._background_ok():
+            return 0
+        from .. import evolve
+        from datetime import datetime
+        db = self.memos._db()
+        evolve.ensure(db)
+        fails = getattr(self, "_changes_fails", None)
+        if fails is None:
+            fails = self._changes_fails = {}
+        n, t0 = 0, time.time()
+        for old, new, h in evolve.candidates(db, datetime.now().astimezone(), limit):
+            if not self.running or time.time() - t0 > max_seconds or not self._background_ok():
+                break
+            raw = (self.gemma.complete(evolve.build_prompt(old, new), max_tokens=120, system_prompt=evolve.PROMPT) or "").strip()
+            if not raw:                            # no answer: try later, three times, then let it go
+                k = (old["id"], new["id"])
+                fails[k] = fails.get(k, 0) + 1
+                if fails[k] < 3:
+                    break
+                fails.pop(k, None)
+            found = evolve.parse(raw, old, new)
+            evolve.store(db, old, new, h, found)
+            n += 1
+            if found:
+                log.info(f"  🔀 {new['id']} changes {old['id']}: {found['topic'] or found['after']}")
+        return n
+
+    # Medha's own embedding model reads Telugu; the built-in MiniLM is English-only. "auto" chose
+    # once, at start-up, so an agent that started before Medha stayed on MiniLM until its next restart.
+    UPGRADE_EVERY_S, UPGRADE_AFTER_S = 900, 3600
+
+    def _maybe_upgrade_embedder(self, now: float | None = None) -> bool:
+        """Move search to Medha's embedding model once Medha has been answering steadily for an hour.
+        The index is then rebuilt in the background, a few notes at a time, like any model change."""
+        from ..embeddings import MedhaEmbedder
+        now = time.monotonic() if now is None else now
+        if (self._backend != "quicksilver" or self.embedder is None or isinstance(self.embedder, MedhaEmbedder)
+                or str(self.cfg.get("embed_provider", "auto")).strip().lower() != "auto"
+                or str(self.cfg.get("embeddings_enabled", True)).lower() in ("false", "0", "no", "off")
+                or now < getattr(self, "_emb_next", 0.0)):
+            return False
+        self._emb_next = now + self.UPGRADE_EVERY_S
+        m = self._medha_embedder()
+        if not m.available():
+            self._emb_since = None
+            return False
+        since = getattr(self, "_emb_since", None)
+        if since is None:
+            self._emb_since = now
+            return False
+        if now - since < self.UPGRADE_AFTER_S:
+            return False
+        log.info(f"  🔎 Medha has been up for an hour: search moves to its model ({m.tag}), which reads Telugu too")
+        self.embedder = m
+        self.memos.embedder = m
+        self._corpus_cache, self._corpus_dirty = None, True
+        self._publish_embed_active()
+        self._start_embed_sidecar()        # no-op when it is already running
+        return True
+
+    def _waiting_for_medha(self) -> bool:
+        """The index was built with Medha's model and Medha isn't up yet: keywords until it is."""
+        from ..embeddings import MedhaEmbedder
+        e = self.embedder
+        w = isinstance(e, MedhaEmbedder) and not getattr(e, "_disabled", "") and not e.available()
+        if w:
+            log.info("  🔎 meaning search is waiting for Medha; keywords until then")
+        return w
+
+    def _medha_embedder(self):
+        from ..embeddings import MedhaEmbedder
+        m = MedhaEmbedder(self.cfg.get("medha_url", ""), self.cfg.get("medha_token", ""),
+                          timeout=float(self.cfg.get("embed_medha_timeout_s", 20)),
+                          overrides={k: self.cfg.get("embed_" + k) for k in ("floor_search", "floor_ask", "margin", "z_min")})
+        m.on_miss = ""
+        return m
+
     def _about_batch(self, max_seconds: float = 25.0, limit: int = 4) -> int:
         """Write what a few notes are about, in search words (about.py), in a time-boxed
         slice: yields to queued work (enrichment, Ask) and to the thermal guard, like
         the index catch-up. Each note is then re-indexed with those words."""
-        if self._backend != "quicksilver" or not self.cfg.get("about_enabled", True):
+        if self._backend != "quicksilver" or not self.cfg.get("about_enabled", True) or not self._background_ok():
             return 0
         from .. import about
         done, t0 = 0, time.time()
@@ -172,9 +266,12 @@ class IndexingMixin:
         """Tiny HTTP endpoint (default :5232) that embeds a query string, so the
         PWA can run semantic search without loading its own model. Localhost
         only, single purpose, no state. Runs in a daemon thread."""
+        if getattr(self, "_sidecar_on", False):
+            return
+        self._sidecar_on = True
         from http.server import BaseHTTPRequestHandler, HTTPServer
         import json as _j
-        embedder = self.embedder
+        agent = self                       # not the embedder itself: it can change (_maybe_upgrade_embedder)
         port = int(self.cfg.get("embed_sidecar_port", 5232))
 
         class H(BaseHTTPRequestHandler):
@@ -186,6 +283,7 @@ class IndexingMixin:
                     req = _j.loads(self.rfile.read(n))
                     text = req.get("text", "")
                     kind = "passage" if req.get("kind") == "passage" else "query"
+                    embedder = agent.embedder
                     vec = embedder.encode(text, kind=kind) if text else None
                     body = _j.dumps({"embedding": [float(x) for x in vec] if vec is not None else None,
                                      "model": embedder.tag, "dim": embedder.dim})

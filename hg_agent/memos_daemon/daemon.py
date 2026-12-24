@@ -220,7 +220,10 @@ class MemosDaemon(JobQueueMixin, PeriodicMixin, RecoveryMixin, CalendarSyncMixin
                     log.info("  🔗 relationships computed")
                 except Exception as e:
                     log.warning(f"startup relationships failed: {e}")
-            if not (self.embedder and self.embedder.available()):
+            # Waiting for Medha is not "off": dropping the record made the next start forget the index's
+            # model, choose the built-in one, and re-embed every note.
+            waiting = self._waiting_for_medha()
+            if not waiting and not (self.embedder and self.embedder.available()):
                 # Embeddings are off (or could not load): drop the published index state so the app does not show
                 # a "getting your notes ready for search" bar for an index nobody is building.
                 try:
@@ -230,8 +233,9 @@ class MemosDaemon(JobQueueMixin, PeriodicMixin, RecoveryMixin, CalendarSyncMixin
                 except Exception:
                     pass
                 log.info("  🔎 semantic search is off — search, Ask and connections use keywords")
+            if waiting or (self.embedder and self.embedder.available()):
+                self._start_embed_sidecar()    # while waiting it answers "no vector", then works
             if self.embedder and self.embedder.available():
-                self._start_embed_sidecar()
                 try:
                     self._backfill_embeddings()
                 except Exception as e:

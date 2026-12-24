@@ -353,7 +353,19 @@ def host_note(db) -> str:
 
 
 def _amt(v: float) -> str:
-    return f"₹{v:,.0f}" if v == int(v) else f"₹{v:,.2f}"
+    """₹ with Indian digit grouping (₹9,06,227.70), paise only when there are any. Same as the app's core.inr."""
+    v = round(float(v or 0), 2)
+    whole, paise = int(v), round((v - int(v)) * 100)
+    if paise == 100:
+        whole, paise = whole + 1, 0
+    s = str(whole)
+    if len(s) > 3:
+        head, tail, parts = s[:-3], s[-3:], []
+        while head:
+            parts.insert(0, head[-2:])
+            head = head[:-2]
+        s = ",".join(parts + [tail])
+    return f"₹{s}" + (f".{paise:02d}" if paise else "")
 
 
 def _make_reminders(db, bill: dict, now: datetime) -> list[str]:

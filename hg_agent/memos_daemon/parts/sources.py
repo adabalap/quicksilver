@@ -183,7 +183,9 @@ class SourcesMixin:
                     log.debug(f"calendar deletions skipped: {e}")
                 try:
                     self._reindex_batch()          # passage index catch-up (bounded, thermal-aware)
+                    self._maybe_upgrade_embedder() # Medha's multilingual model, once it is steadily there
                     self._about_batch()            # search words for a few notes (bounded, yields)
+                    self._changes_batch()          # does a new note change an earlier one? (bounded, yields)
                     # Pruning removes jobs days old: hourly is plenty, and minutely was
                     # a write transaction every minute of the day for nothing to delete.
                     if now - last_prune >= 3600:

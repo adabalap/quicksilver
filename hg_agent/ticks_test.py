@@ -55,10 +55,8 @@ class Model:
     def __init__(self): self.prompts = []
     def complete(self, prompt, max_tokens=200, system_prompt=None):
         self.prompts.append(prompt)
-        if "daily brief" in prompt:
-            return "GREETING: A busy day of chores and plans.\nFOCUS: Settle the water bill.\nBULLETS:\n- Passport appointment\n- Bank call"
-        if "consolidated summary" in prompt:
-            return "- Point one\n- Point two"
+        if system_prompt and "THOUGHT:" in system_prompt:
+            return "THOUGHT: Your ideas this week circle gardens, light and the sea.\nASK: Which idea was about gardens?"
         if "Task:" in prompt:
             return "Open the folder"
         return "A calm week of small chores."
@@ -134,9 +132,9 @@ db.execute("INSERT INTO settings (key, value) VALUES ('brief_refresh_requested',
 _, err = run("brief", d._maybe_daily_brief)
 b = json.loads(setting("daily_brief") or "{}")
 check("composes without raising", err is None, err)
-check("stores a structured brief", b.get("greeting") and b.get("focus") and len(b.get("bullets", [])) == 2, str(b)[:120])
+check("stores a thought and a question, not a list of tasks", b.get("v") == 2 and "gardens" in b.get("thought", "") and b.get("ask", "").endswith("?") and "bullets" not in b, str(b)[:160])
 check("the refresh request is cleared", setting("brief_refresh_requested") == "0")
-check("the prompt carries today's notes and open tasks", "Idea" in d.gemma.prompts[-1] and "Pay the water bill" in d.gemma.prompts[-1])
+check("the prompt carries recent notes, and not the tasks (the app lists those itself)", "Idea" in d.gemma.prompts[-1] and "Pay the water bill\n" not in d.gemma.prompts[-1])
 
 # ── weekly digest ────────────────────────────────────────────────────────────
 section("weekly digest")
@@ -157,11 +155,9 @@ section("consolidation")
 _, err = run("consol", d._maybe_consolidation)
 offer = json.loads(setting("consolidation_offer") or "{}")
 check("offers a theme with four or more notes", err is None and offer.get("tag") == "inspiration" and offer.get("note_count", 0) >= 4, f"{err} {offer}")
-db.execute("INSERT INTO settings (key, value) VALUES ('consolidation_accepted','1')"); db.commit()
+n0 = len(d.gemma.prompts)
 _, err = run("consol2", d._maybe_consolidation)
-made = db.execute("SELECT n.id, n.body FROM notes n JOIN tags t ON t.note_id=n.id WHERE t.tag='consolidated'").fetchall()
-check("accepting drafts a consolidated note", err is None and len(made) == 1 and "Consolidated: #inspiration" in made[0]["body"] and "Point one" in made[0]["body"], f"{err} {[m['body'][:50] for m in made]}")
-check("the offer is cleared once drafted", setting("consolidation_offer") is None)
+check("the offer stands for a day and costs no model call (the app's Write drafts it)", err is None and len(d.gemma.prompts) == n0 and setting("consolidation_offer"), err)
 
 # ── calendar deletions ───────────────────────────────────────────────────────
 section("calendar deletions")
@@ -308,8 +304,9 @@ check("an unknown request id is skipped quietly", err is None, err)
 section("the main-loop tick calls the jobs it should")
 src = open(os.path.join(HERE, "memos_daemon", "parts", "sources.py"), encoding="utf-8").read()
 called = [m for m in ("_maybe_daily_brief", "_maybe_weekly_digest", "_maybe_find_duplicates", "_maybe_consolidation",
-                      "_maybe_followups", "_process_calendar_deletions", "_reindex_batch") if m + "()" in src]
-check("every scheduled job above is called from the tick", len(called) == 7, str(called))
+                      "_maybe_followups", "_process_calendar_deletions", "_reindex_batch",
+                      "_about_batch", "_changes_batch", "_maybe_upgrade_embedder") if m + "()" in src]
+check("every scheduled job above is called from the tick", len(called) == 10, str(called))
 
 shutil.rmtree(tmp, ignore_errors=True)
 print(f"\n{G if not _bad else R}{_ok} passed, {_bad} failed{X}")

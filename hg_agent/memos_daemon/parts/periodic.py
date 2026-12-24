@@ -9,10 +9,9 @@ class PeriodicMixin:
     """Scheduled work: daily brief, weekly digest, duplicate scan, consolidation, telemetry."""
 
     def _maybe_daily_brief(self, min_interval_h: float = 20.0):
-        """Once a day, have the local model write a short, human brief of the
-        last 24h: what was captured, what needs attention, notable threads.
-        This is the digest made *agentic* — the model composes prose, not just
-        counts. Stored in settings['daily_brief'] for the PWA's Pulse screen."""
+        """Once a day (or when asked), one thought about what the person has been writing,
+        and a question their notes could answer (daybrief.py). What is due and when is
+        not in it: the app lists that itself, from the data. settings['daily_brief']."""
         if self._backend != "quicksilver":
             return
         import json as _j, time as _t
@@ -39,75 +38,48 @@ class PeriodicMixin:
         if force:
             db.execute("UPDATE settings SET value='0' WHERE key='brief_refresh_requested'")
             db.commit()
-        # Gather the raw material — recent notes + open actions.
-        recent = db.execute(
-            "SELECT n.id, n.body, "
-            "(SELECT title FROM enrichments WHERE note_id=n.id ORDER BY enriched_at DESC, rowid DESC LIMIT 1) t "
-            "FROM notes n WHERE n.created_at >= datetime('now','-1 day') "
-            "ORDER BY n.created_at DESC LIMIT 12").fetchall()
-        actions = db.execute(
-            "SELECT text FROM action_items WHERE done=0 AND COALESCE(dismissed,0)=0 "
-            "ORDER BY created_at DESC, rowid DESC LIMIT 10").fetchall()
-        if not recent and not actions:
+        from datetime import datetime as _dt
+        from .. import daybrief
+        g = daybrief.gather(db, _dt.now().astimezone())
+        if not g["recent"]:
+            # Nothing written lately, so nothing to think about; the app says so when it was asked for.
+            if force:
+                self._store_brief(db, {"ts": _t.time(), "v": 2, "thought": "", "ask": "", "notes": [], "why": "quiet"})
             return
-        titles = [r["t"] or (r["body"] or "")[:40] for r in recent]
-        tasks = [a["text"] for a in actions]
-        # Ask for a lightly-structured brief the UI can render richly:
-        #   one-line greeting, a single "focus" highlight, then 2-3 bullets.
-        prompt = (
-            "You are a warm, concise personal assistant writing a daily brief "
-            "for the user, in the first person addressed to them. Use ONLY the "
-            "facts provided — never invent names, experiments, or events. "
-            "Respond in EXACTLY this format, nothing else:\n"
-            "GREETING: <one short friendly sentence naming the day's main themes>\n"
-            "FOCUS: <one sentence on the single most important thing to attend to>\n"
-            "BULLETS:\n"
-            "- <a note or task worth remembering>\n"
-            "- <another>\n"
-            "- <optional third>\n\n"
-            f"Notes captured today: {'; '.join(t for t in titles if t) or 'none'}\n"
-            f"Open tasks: {'; '.join(tasks) if tasks else 'none'}\n")
+        material = daybrief.build_prompt(g)
         try:
-            raw = self.gemma.complete(prompt, max_tokens=220).strip()
+            raw = (self.gemma.complete(material, max_tokens=140, system_prompt=daybrief.PROMPT) or "").strip()
         except Exception as e:
             log.debug(f"brief generation failed: {e}")
             return
         if not raw:
+            return                                 # the model didn't answer: keep what is there
+        out = daybrief.parse(raw, material)
+        if not out["thought"] and not force:
+            log.info("  📰 the brief's thought didn't hold up against the notes; keeping the last one")
+            self._store_brief(db, None)
             return
-        # Parse the structured shape; fall back to plain text if the model
-        # didn't follow the format (older/smaller models sometimes won't).
-        greeting, focus, bullets = "", "", []
-        section = None
-        for line in raw.splitlines():
-            s = line.strip()
-            if s.upper().startswith("GREETING:"):
-                greeting = s.split(":", 1)[1].strip(); section = None
-            elif s.upper().startswith("FOCUS:"):
-                focus = s.split(":", 1)[1].strip(); section = None
-            elif s.upper().startswith("BULLETS:"):
-                section = "bullets"
-            elif s.startswith("- ") and section == "bullets":
-                b = s[2:].strip()
-                if b:
-                    bullets.append(b)
-        brief_obj = {"ts": _t.time(), "note_count": len(recent),
-                     "task_count": len(tasks)}
-        if greeting or focus or bullets:
-            brief_obj.update({"greeting": greeting, "focus": focus,
-                              "bullets": bullets[:3]})
-            # keep a plain-text fallback too, for older clients
-            brief_obj["text"] = " ".join(
-                x for x in [greeting, focus] + bullets if x)
-        else:
-            brief_obj["text"] = raw
+        self._store_brief(db, {"ts": _t.time(), "v": 2, "thought": out["thought"], "ask": out["ask"],
+                               "notes": g["ids"][:12], "note_count": len(g["recent"]),
+                               "why": "" if out["thought"] else "unsure",
+                               "text": out["thought"]})
+        log.info(f"  📰 daily brief: a thought from {len(g['recent'])} recent and {len(g['older'])} older note(s)")
+
+    def _store_brief(self, db, obj):
+        """Save the brief; None only moves its clock, so a rejected thought isn't retried every minute."""
+        import json as _j, time as _t
+        if obj is None:
+            row = db.execute("SELECT value FROM settings WHERE key='daily_brief'").fetchone()
+            try:
+                obj = _j.loads(row["value"]) if row else {}
+            except Exception:
+                obj = {}
+            obj["ts"] = _t.time()
         db.execute(
             "INSERT INTO settings (key, value) VALUES ('daily_brief', ?) "
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value, "
-            "updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')",
-            (_j.dumps(brief_obj),))
+            "updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')", (_j.dumps(obj, ensure_ascii=False),))
         db.commit()
-        log.info(f"  📰 daily brief composed "
-                 f"({'structured' if bullets else 'plain'}, {len(raw)} chars)")
 
     def _maybe_weekly_digest(self):
         """Once a week (default Sunday 18:00 local), write the 'Your week' digest the
@@ -175,95 +147,41 @@ class PeriodicMixin:
         return defaults
 
     def _maybe_consolidation(self):
-        """Notice when a theme has accumulated 4+ notes this week and offer to
-        draft a consolidated summary. On acceptance, compose it with the model
-        and create a new note. Observation → offered action (the agentic leap)."""
+        """Notice a theme: a tag with 4+ notes this week. The app offers to write them up
+        (its Write from tags does the drafting, within the model's limits and with sources).
+        A tag the person has answered about is left alone for two weeks."""
         if self._backend != "quicksilver":
             return
         import json as _j, time as _t
         db = self.memos._db()
-
-        # If the user accepted a prior offer, draft the note now.
-        accepted = db.execute(
-            "SELECT value FROM settings WHERE key='consolidation_accepted'").fetchone()
-        if accepted and accepted["value"] == "1":
-            db.execute("DELETE FROM settings WHERE key='consolidation_accepted'")
-            offer_row = db.execute(
-                "SELECT value FROM settings WHERE key='consolidation_offer'").fetchone()
-            db.commit()
-            if not offer_row:
-                return
-            try:
-                offer = _j.loads(offer_row["value"])
-            except Exception:
-                return
-            self._draft_consolidation(offer.get("tag"))
-            db.execute("DELETE FROM settings WHERE key='consolidation_offer'")
-            db.commit()
-            return
-
-        # Otherwise, look for a theme worth offering (once per ~24h).
-        existing = db.execute(
-            "SELECT value FROM settings WHERE key='consolidation_offer'").fetchone()
-        if existing:
-            try:
-                prev = _j.loads(existing["value"])
-                if prev.get("ts") and (_t.time() - prev["ts"]) < 24 * 3600:
-                    return
-            except Exception:
-                pass
-        # Themes with 4+ notes created in the last 7 days.
-        rows = db.execute(
-            "SELECT t.tag, COUNT(DISTINCT t.note_id) c FROM tags t "
-            "JOIN notes n ON n.id=t.note_id "
-            "WHERE n.created_at >= datetime('now','-7 days') AND n.is_daily=0 "
-            "GROUP BY t.tag HAVING c >= 4 ORDER BY c DESC LIMIT 1").fetchall()
-        if not rows:
-            return
-        tag, count = rows[0]["tag"], rows[0]["c"]
-        offer = {"tag": tag, "note_count": count, "ts": _t.time()}
-        db.execute(
-            "INSERT INTO settings (key, value) VALUES ('consolidation_offer', ?) "
-            "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (_j.dumps(offer),))
-        db.commit()
-        log.info(f"  🧩 consolidation offer: #{tag} ({count} notes)")
-
-    def _draft_consolidation(self, tag: str):
-        """Compose a consolidated summary note from all notes sharing a tag."""
-        if not tag:
-            return
-        db = self.memos._db()
-        notes = db.execute(
-            "SELECT n.body, (SELECT title FROM enrichments WHERE note_id=n.id "
-            "ORDER BY enriched_at DESC, rowid DESC LIMIT 1) t FROM notes n JOIN tags tg ON tg.note_id=n.id "
-            "WHERE tg.tag=? AND n.is_daily=0 ORDER BY n.created_at", (tag,)).fetchall()
-        if not notes:
-            return
-        material = "\n\n".join(
-            f"- {(r['t'] or '')}: {(r['body'] or '')[:300]}" for r in notes)
-        prompt = (
-            f"You are a helpful assistant. The user has {len(notes)} notes tagged "
-            f"#{tag}. Write a single consolidated summary note that synthesises the "
-            f"key points, themes, and any open threads across them. Use clear "
-            f"Markdown with a short intro and bullet points. Be faithful to the "
-            f"source — do not invent facts.\n\nNotes:\n{material}\n\nConsolidated note:")
+        read = lambda k: (db.execute("SELECT value FROM settings WHERE key=?", (k,)).fetchone() or [None])[0]
         try:
-            text = self.gemma.complete(prompt, max_tokens=400).strip()
-        except Exception as e:
-            log.error(f"consolidation draft failed: {e}")
-            return
-        if not text:
-            return
-        header = f"# Consolidated: #{tag}\n\n"
-        nid = self.memos.create_note(header + text)
-        # tag it so it's findable; mark it clearly
-        try:
-            db.execute("INSERT OR IGNORE INTO tags (note_id, tag) VALUES (?,?)", (nid, tag))
-            db.execute("INSERT OR IGNORE INTO tags (note_id, tag) VALUES (?,?)", (nid, "consolidated"))
-            db.commit()
+            if _t.time() - float((_j.loads(read("consolidation_offer") or "{}")).get("ts") or 0) < 24 * 3600:
+                return
         except Exception:
             pass
-        log.info(f"  🧩 drafted consolidated note for #{tag}: {nid}")
+        try:
+            answered = _j.loads(read("consolidation_answered") or "{}")
+        except Exception:
+            answered = {}
+        # ISO text against ISO text: datetime('now') has a space where the notes have a T, so
+        # the old comparison let an extra day in.
+        ago = lambda d: _t.strftime("%Y-%m-%dT%H:%M:%S.000Z", _t.gmtime(_t.time() - d * 86400))
+        rows = db.execute(
+            "SELECT t.tag, COUNT(DISTINCT t.note_id) c FROM tags t JOIN notes n ON n.id=t.note_id "
+            "WHERE n.created_at >= ? AND n.is_daily=0 AND n.hidden=0 AND n.archived=0 "
+            "GROUP BY t.tag HAVING c >= 4 ORDER BY c DESC, t.tag LIMIT 12", (ago(7),)).fetchall()
+        pick = next((r for r in rows if (answered.get(r["tag"]) or "") < ago(14)), None)
+        if not pick:
+            if read("consolidation_offer"):
+                db.execute("DELETE FROM settings WHERE key='consolidation_offer'"); db.commit()
+            return
+        offer = {"tag": pick["tag"], "note_count": pick["c"], "ts": _t.time()}
+        db.execute(
+            "INSERT INTO settings (key, value) VALUES ('consolidation_offer', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (_j.dumps(offer, ensure_ascii=False),))
+        db.commit()
+        log.info(f"  🧩 theme this week: #{pick['tag']} ({pick['c']} notes)")
 
     def _telemetry(self) -> dict:
         """Snapshot for the PWA Pulse dashboard: thermal, timing, counts, model."""

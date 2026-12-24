@@ -94,6 +94,14 @@ class AutoEngine(InteractiveMixin, GemmaEngine):
             self._local_used = time.monotonic()
             return self._local
 
+    def background_ok(self) -> bool:
+        """May nice-to-have work (search words, comparing notes) run now? Only on Medha. With Medha
+        down it would load the 3 GB built-in model and, a few notes a minute, keep it loaded for hours."""
+        try:
+            return self._medha_usable()
+        except Exception:
+            return False
+
     def refresh_health(self, max_age: float = 60.0) -> bool:
         """Re-probe Medha when the last verdict is older than max_age (used by telemetry)."""
         if self._local is None and (self._ok is None or (time.monotonic() - self._checked) > max_age):

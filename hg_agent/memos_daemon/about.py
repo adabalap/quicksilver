@@ -21,6 +21,8 @@ import hashlib
 import json
 import re
 
+from .util import WORDCH, words
+
 ABOUT_PROMPT = """You help a person find their own notes later. Given one note, list the words they might type in a search to find it that are NOT already in the note. Return ONE JSON object, nothing else:
 {"aka": ["<2 to 6 search words or short phrases: the general topic, the full name of anything the note abbreviates, the English word for a non-English term and the reverse, a common synonym. Each 1-3 words. Never repeat words already in the note. Never invent facts.>"],
  "expansions": {"<a shorthand or abbreviation exactly as written in the note>": "<its full form>"}}
@@ -53,15 +55,14 @@ def build_prompt(title: str, tags, summary: str, body: str) -> str:
     return "\n".join(parts)
 
 
-def _words(s: str) -> list:
-    return re.findall(r"[^\W_]+", (s or "").lower())
+_words = words
 
 
 def _in_note(short: str, text: str) -> bool:
     """Is this shorthand written in the note, as a word (any case)?"""
     if not short:
         return False
-    return re.search(r"(?<![^\W_])" + re.escape(short.lower()) + r"(?![^\W_])", text.lower()) is not None
+    return re.search(f"(?<!{WORDCH})" + re.escape(short.lower()) + f"(?!{WORDCH})", text.lower()) is not None
 
 
 def parse(raw: str, body: str, title: str = "") -> tuple:

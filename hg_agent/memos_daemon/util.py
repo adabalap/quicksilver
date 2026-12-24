@@ -16,3 +16,17 @@ def _clip(s: str, n: int) -> str:
         return s
     cut = s[:n].rsplit(" ", 1)[0].rstrip(",.;:")
     return f"{cut}…"
+
+
+# One idea of a word for every script. Python's \\w leaves out combining marks, so it broke
+# Telugu and other Indic words at every vowel sign ("కారు" → "క", "ర"): related notes, duplicate
+# checks and search words compared loose consonants. Same rule as the app's server/words.py.
+import re as _re
+_MARKS = "\u0300-\u036f\u0591-\u05c7\u0610-\u061a\u064b-\u065f\u0670\u0900-\u0963\u0966-\u0dff\u0e31-\u0e4e\u200c\u200d"
+WORDCH = f"(?:[^\\W_]|[{_MARKS}])"
+WORD_RE = _re.compile(WORDCH + "+")
+
+
+def words(text) -> list:
+    """The words of `text`, lower-cased, whole in any script."""
+    return WORD_RE.findall((text or "").lower())
