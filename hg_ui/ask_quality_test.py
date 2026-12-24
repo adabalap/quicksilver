@@ -198,6 +198,76 @@ check("…newest first among equally relevant notes", [KEY.get(e["id"]) for e in
 r = ask("quantum chromodynamics lecture")
 check("nothing related: an honest 'nothing in your notes', no model call", r.get("status") == "done" and not r.get("notes"), str(r)[:160])
 
+# ── small words in context (25 Dec review) ──────────────────────────────────
+# "open", "left", "latest", "final" were read the same wherever they stood: "what is open?" was
+# not a question about tasks, and "final exam notes" was a question about a decision.
+print("\n▸ What kind of question it is")
+import server.askq as aq
+_q = sqlite3.connect(db_path); _q.row_factory = sqlite3.Row
+KIND = {
+  "pending": ["what is still open on fedora", "what is open?", "open tasks", "what's left to do for the passport", "pending items",
+              "anything left on the car", "what do I need to do this week", "నగరం పెండింగ్ ఏమిటి"],
+  "decide":  ["what did I decide about the car", "what is the latest on the car", "what is my current plan for fedora", "which one did I choose?"],
+  "find":    ["open my fedora note", "open fedora proot", "left shoulder exercises", "final exam notes", "current affairs",
+              "latest notes on fedora", "show me the latest note on fedora", "show my latest notes", "open source licence"],
+  "ask":     ["how to do a dnf upgrade", "how to do the passport form", "is open source software safe to use at work?"],
+}
+for kind, qlist in KIND.items():
+    got = {q_: aq.parse(_q, q_)["intent"] for q_ in qlist}
+    check(f"{kind}: {', '.join(qlist[:3])}…", all(v == kind for v in got.values()), str({k_: v for k_, v in got.items() if v != kind}))
+check("the words that name the kind are not searched for", aq.parse(_q, "what is still open on fedora")["groups"] == [["fedora"]]
+      and [g[0] for g in aq.parse(_q, "what's left to do for the passport")["groups"]] == ["passport"]
+      and aq.parse(_q, "latest notes on fedora")["groups"] == [["fedora"]])
+
+print("\n▸ Questions with no topic are answered from the facts")
+def task(nid, text, done=0, dismissed=0):
+    c.execute("INSERT INTO action_items (id, note_id, text, done, dismissed) VALUES (?,?,?,?,?)", (os.urandom(5).hex(), nid, text, done, dismissed)); c.commit()
+c.execute("UPDATE action_items SET dismissed=1"); c.commit()           # start from nothing open
+for nid in ID.values():
+    c.execute("UPDATE notes SET body=REPLACE(REPLACE(body,'- [ ]','- [x]'),'☐','☑') WHERE id=?", (nid,))
+c.commit()
+r = ask("what's pending?")
+check("nothing open: it says so", r["status"] == "done" and r["answer"] == "Nothing is open in your notes.", r)
+task(ID["passport"], "Book the slot"); task(ID["passport"], "Get photos"); task(ID["passport"], "Pay the fee", done=1)
+c.execute("UPDATE notes SET body=body||char(10)||'- [ ] Pay the fee'||char(10)||'- [ ] Print the form'||char(10)||'- [ ] get photos.' WHERE id=?", (ID["passport"],))
+task(ID["car_new"], "Ask Spinny for a quote"); c.commit()
+r = ask("what's pending?")
+by = {KEY[n["id"]]: n for n in r["notes"]}
+check("'what's pending?' lists the open tasks at once, without the model", r["status"] == "done" and r["intent"] == "find" and set(by) == {"passport", "car_new"}, str(r)[:300])
+check("…counted exactly: a ticked task, or one in both the text and the list, isn't counted again",
+      r["answer"] == "4 things are still open, in 2 notes." and by["passport"]["open"] == ["Book the slot", "Get photos", "Print the form"], (r["answer"], by["passport"].get("open")))
+check("the same for 'what do I need to do this week', whenever the notes were written", ask("what do I need to do this week")["answer"] == r["answer"])
+check("…but 'pending from yesterday' is about yesterday's notes", ask("what's pending from yesterday")["answer"] == "Nothing is open in your notes.")
+r2 = ask("what's pending?", intent="ask")
+row = c.execute("SELECT question, context_json FROM ask_requests WHERE id=?", (r2["request_id"],)).fetchone()
+check("'Ask about these' hands those notes, and what is open in them, to the model", r2["status"] == "pending" and "Still open: Ask Spinny for a quote" in row[1], row[1][:200])
+first = ask("what's pending?"); H = [{"question": "what's pending?", "answer": first["answer"], "cited_note_ids": []}]
+for q_ in ("Tell me more", "Summarise that", "Any dates or deadlines?", "What else is related?", "which one is urgent?"):
+    f_ = ask(q_, history=H)
+    check(f"…and “{q_}” after it is about those notes", f_["status"] == "pending" and f_["intent"] == "ask"
+          and {KEY[n["id"]] for n in f_["notes"]} == {"passport", "car_new"}, str(f_)[:200])
+f_ = ask("and at nagaram?", history=H)
+check("…while a follow-up with a topic of its own is searched", KEY.get((f_["notes"] or [{}])[0].get("id")) == "nagaram", str(f_)[:200])
+r = ask("show my latest notes"); dates = [n["date"] for n in r["notes"]]
+check("'show my latest notes' is the newest notes, newest first", r["status"] == "done" and len(dates) == 12 and dates == sorted(dates, reverse=True), (r["answer"], dates[:4]))
+c.execute("INSERT INTO notes (id, body, created_at) VALUES ('pr_old', 'Pranayama pranayama pranayama: pranayama steps', '2025-01-01T06:00:00.000Z')")
+c.execute("INSERT INTO notes (id, body, created_at) VALUES ('pr_new', 'Skipped the walk today, a long day at work and guests at home, only a little pranayama', '2026-11-01T06:00:00.000Z')"); c.commit()
+order = lambda q_: [n["id"] for n in ask(q_)["notes"]]
+check("'latest notes on X' lists the newest first; 'notes on X' the closest", order("latest notes on pranayama") == ["pr_new", "pr_old"]
+      and order("notes on pranayama") == ["pr_old", "pr_new"], (order("latest notes on pranayama"), order("notes on pranayama")))
+r = ask("what did I decide about the car")
+mq = c.execute("SELECT question FROM ask_requests WHERE id=?", (r["request_id"],)).fetchone()[0]
+check("a decision question tells the model to go by the dates, and doesn't claim an order the notes may not be in", "latest date" in mq and "listed newest first" not in mq, mq)
+
+print("\n▸ 'Last year' is last year")
+from server.search import _parse_temporal
+from datetime import datetime as _dt
+y = _dt.now().astimezone().year
+utc = lambda yy: _dt(yy, 1, 1).astimezone().astimezone(__import__("datetime").timezone.utc).strftime("%Y-%m-%dT%H:%M")
+lo, hi, rest = _parse_temporal("what did I write about yoga last year")
+check("the whole calendar year, not a month either side of today", lo.startswith(utc(y - 1)) and hi.startswith(utc(y)) and "yoga" in rest, (lo, hi, rest))
+check("'this year' starts on 1 January here", _parse_temporal("yoga this year")[0].startswith(utc(y)))
+
 # ── the screen ──────────────────────────────────────────────────────────────
 # Unit check of the meaning-only rule a hash embedder can't exercise end to end.
 import server.askq as aq

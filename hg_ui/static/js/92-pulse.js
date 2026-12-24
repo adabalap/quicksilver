@@ -273,7 +273,7 @@ async function saveSetting(key, val){
 function openQuickEvent(){
   const now = new Date();
   $("evTitle").value = "";
-  $("evDate").value = now.toISOString().slice(0,10);
+  $("evDate").value = localDay(now);
   $("evTime").value = "";
   $("evNotes").value = "";
   $("eventModal").classList.add("on");
@@ -525,12 +525,11 @@ document.addEventListener("visibilitychange", ()=>{ if (document.visibilityState
 // ── Task follow-through: stale tasks the agent wants a decision on ──────────────
 const _FU_OFF = {drop:"dropping tasks", reschedule:"moving tasks to another day",
                  today:"doing tasks today", first_step:"first-step suggestions"};
-function _localISO(d){ const p=n=>String(n).padStart(2,"0"); return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
 function fuDay(iso){
   if (!iso) return "";
-  const now = new Date(), t = _localISO(now); now.setDate(now.getDate()+1);
+  const now = new Date(), t = localDay(now); now.setDate(now.getDate()+1);
   if (iso === t) return "today";
-  if (iso === _localISO(now)) return "tomorrow";
+  if (iso === localDay(now)) return "tomorrow";
   return new Date(iso+"T12:00:00").toLocaleDateString(undefined,{weekday:"short",day:"numeric",month:"short"});
 }
 function fuLabel(f){
@@ -564,7 +563,7 @@ async function loadFollowups(){
              later" is one tap rather than a trip into the note. */""}
         <button class="fu-go${f.move==="drop"?" quiet":""}" data-fu-act="accept" data-fu-id="${f.id}">${esc(fuLabel(f))}</button>
         <label class="fu-when" title="${f.move==="drop"?"Keep it — pick a day":"Pick another day"}">${svgIcon("calendar",19)}<input
-          type="date" data-fu-date="${f.id}" min="${_localISO(new Date())}"
+          type="date" data-fu-date="${f.id}" min="${localDay(new Date())}"
           aria-label="${f.move==="drop"?"Keep it and move it to a day you pick":"Move this to a day you pick"}"></label>
       </div>
       <div class="fu-sec">

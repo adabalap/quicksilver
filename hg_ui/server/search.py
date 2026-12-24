@@ -70,16 +70,15 @@ def _parse_temporal(q):
     def day0(offset=0):
         d = local.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=offset)
         return d.astimezone(timezone.utc).replace(tzinfo=None)
+    def jan1(year):
+        return datetime(year, 1, 1).astimezone().astimezone(timezone.utc).replace(tzinfo=None)
 
     # Ordered longest-first so "last year this time" wins over "last year".
     patterns = [
         (r"\b(last year (?:around )?this time|this time last year)\b",
-         lambda: (now.replace(year=now.year - 1) - timedelta(days=15),
-                  now.replace(year=now.year - 1) + timedelta(days=15))),
-        (r"\b(last year)\b",
-         lambda: (now.replace(year=now.year - 1) - timedelta(days=30),
-                  now.replace(year=now.year - 1) + timedelta(days=30))),
-        (r"\b(this year)\b",      lambda: (now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0), now)),
+         lambda: (now - timedelta(days=365 + 15), now - timedelta(days=365 - 15))),
+        (r"\b((?:last|past|previous) year)\b", lambda: (jan1(local.year - 1), jan1(local.year))),
+        (r"\b(this year)\b",      lambda: (jan1(local.year), now)),
         (r"\b(yesterday)\b",      lambda: (day0(1), day0(0))),
         (r"\b(today)\b",          lambda: (day0(0), now)),
         (r"\b(this week)\b",      lambda: (day0(local.weekday()), now)),

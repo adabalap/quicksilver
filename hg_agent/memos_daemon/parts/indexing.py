@@ -137,8 +137,16 @@ class IndexingMixin:
         fails = getattr(self, "_changes_fails", None)
         if fails is None:
             fails = self._changes_fails = {}
+        # Finding the pairs reads and compares hundreds of notes. Once every pair is done, don't look
+        # again until something a pair is made from has changed (or the day has).
+        state = evolve.state(db, datetime.now().astimezone())
+        if state == getattr(self, "_changes_idle", None):
+            return 0
         n, t0 = 0, time.time()
-        for old, new, h in evolve.candidates(db, datetime.now().astimezone(), limit):
+        pairs = evolve.candidates(db, datetime.now().astimezone(), limit)
+        if not pairs:
+            self._changes_idle = state
+        for old, new, h in pairs:
             if not self.running or time.time() - t0 > max_seconds or not self._background_ok():
                 break
             raw = (self.gemma.complete(evolve.build_prompt(old, new), max_tokens=120, system_prompt=evolve.PROMPT) or "").strip()

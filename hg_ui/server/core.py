@@ -271,3 +271,12 @@ def inr(v) -> str:
             head = head[:-2]
         s = ",".join(parts + [tail])
     return f"{sign}₹{s}" + (f".{paise:02d}" if paise else "")
+
+
+def local_day(stamp) -> str:
+    """The person's own day for a stored (UTC) time, "YYYY-MM-DD" (same as the agent's util.local_day)."""
+    try:
+        d = datetime.fromisoformat(str(stamp or "").replace("Z", "+00:00"))
+        return (d.astimezone() if d.tzinfo else d).strftime("%Y-%m-%d")
+    except ValueError:
+        return str(stamp or "")[:10]

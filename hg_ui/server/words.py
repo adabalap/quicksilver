@@ -23,6 +23,26 @@ def words(text):
     return WORD_RE.findall((text or "").lower())
 
 
+# A #tag typed in a note: whole in any script, hyphens kept, and only where a "#" starts a word, so
+# a link's "#section", "C#" or "&#39;" is not a tag.
+HASHTAG_RE = re.compile(f"(?:^|(?<=[^\\w/&#]))#((?:{WORD}|[_-])+)")
+
+
+def hashtags(text, spaced=()):
+    """The #tags typed in `text`, lower-cased. `spaced` lists existing tags with a space in them
+    ("nagaram hc"): typed in full after a "#", such a tag is that tag and not its first word."""
+    text, out = text or "", set()
+    low = text.lower()
+    longest = sorted((t.lower() for t in spaced), key=len, reverse=True)
+    for m in HASHTAG_RE.finditer(text):
+        at = m.start(1)
+        whole = next((t for t in longest if low.startswith(t, at) and not WORD_RE.match(low, at + len(t))), None)
+        t = whole or m.group(1).lower().strip("-_")
+        if t:
+            out.add(t)
+    return out
+
+
 def te_base(w):
     """A Telugu word without its case ending, or None ("కారులో" → "కారు")."""
     if not w or not "\u0c00" <= w[0] <= "\u0c7f":

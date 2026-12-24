@@ -24,6 +24,19 @@ check("two different Telugu notes are not duplicates", not insights.is_duplicate
 aka, _ = about.parse('{"aka": ["ఉదయం నడక", "meditation"], "expansions": {}}', "ధ్యానం చేశాను")
 check("a Telugu search phrase counts as two words, so it is kept", "ఉదయం నడక" in aka, aka)
 
+print("\n▸ Dates are the person's own")
+import time
+_tz = os.environ.get("TZ"); os.environ["TZ"] = "Asia/Kolkata"; time.tzset()
+from memos_daemon.engine import _ask_date
+from memos_daemon.util import local_day
+LATE = "2026-12-24T19:30:00.000Z"                        # 1 in the morning on the 25th, in India
+n1 = lambda i, at: {"id": i, "title": "", "body": "a few words here", "at": at}
+check("a note written after midnight is dated that day for the model, everywhere", local_day(LATE) == "2026-12-25" and _ask_date(LATE) == " (25 Dec 2026)"
+      and "NEW (2026-12-25)" in evolve.build_prompt(n1("a", "2025-01-01T06:00:00Z"), n1("b", LATE))
+      and "(2026-12-25)" in daybrief.build_prompt({"recent": [{"created_at": LATE, "body": "x y z", "t": "", "s": ""}], "older": []}))
+check("a plain day, or no date, is left as it is", local_day("2026-12-24") == "2026-12-24" and local_day(None) == "" and _ask_date("") == "" and local_day("soon") == "soon")
+os.environ.pop("TZ") if _tz is None else os.environ.__setitem__("TZ", _tz); time.tzset()
+
 print("\n▸ What counts as a change")
 OLD = {"id": "o", "title": "Keeping the Duster", "body": "Decided to keep the Duster for two more years. Service due in March.", "at": "2025-12-09T10:00:00.000Z"}
 NEW = {"id": "n", "title": "Selling the Duster", "body": "Selling the Duster in January and looking at an EV. Ask Spinny for quotes.", "at": "2026-12-23T10:00:00.000Z"}
@@ -86,6 +99,21 @@ check("editing the note compares it again", ("old", "new") in {(o["id"], x["id"]
 db.execute("UPDATE note_changes SET status='dismissed' WHERE new_id='new'"); db.commit()
 check("…unless the person has already answered", ("old", "new") not in {(o["id"], x["id"]) for o, x, _ in evolve.candidates(db, now, 10)})
 
+print("\n▸ It doesn't keep looking when there is nothing new")
+d.gemma = G('{"changed": false}')
+while d._changes_batch(limit=4): pass
+seen = []; real = evolve.candidates
+evolve.candidates = lambda *a, **k: (seen.append(1), real(*a, **k))[1]
+for _ in range(3): d._changes_batch()
+check("every pair done: the notes aren't read again each minute", not seen, len(seen))
+mk("idle", "Sold the Duster to Spinny today", 0, "Duster sold", ["car"]); d._changes_batch(limit=1)
+check("…until a new note arrives", len(seen) == 1, len(seen))
+while d._changes_batch(limit=4): pass
+seen.clear(); db.execute("UPDATE notes SET body=body||' for a good price' WHERE id='idle'"); db.commit(); d._changes_batch(limit=1)
+check("…or one is edited", len(seen) == 1, len(seen))
+evolve.candidates = real
+db.execute("DELETE FROM notes WHERE id='idle'"); db.commit()
+
 print("\n▸ Background work waits for Medha")
 class Down(G):
     def background_ok(self): return False
@@ -101,7 +129,7 @@ check("the engine says so itself", a.background_ok() is False and b_.background_
 
 print("\n▸ The thought")
 g = daybrief.gather(db, now); m = daybrief.build_prompt(g)
-check("it reads recent notes and close older ones, with dates", "Selling the Duster" in m and iso(1)[:10] in m)
+check("it reads recent notes and close older ones, with dates", "Selling the Duster" in m and local_day(iso(1)) in m)
 db.execute("INSERT INTO relationships (note_id_a, note_id_b, score) VALUES ('new','old',0.8)"); db.commit()
 check("…including the older note a recent one relates to", "Keeping the Duster" in daybrief.build_prompt(daybrief.gather(db, now)))
 m = daybrief.build_prompt(daybrief.gather(db, now))
@@ -118,6 +146,11 @@ db.execute("INSERT INTO settings (key,value) VALUES ('brief_refresh_requested','
 d.gemma = G("THOUGHT: You planned to keep the Duster for two more years, and now you are selling it in January.\nASK: What did I decide about the Duster?")
 d._maybe_daily_brief(); b = S("daily_brief")
 check("asked for, it is written and stored with the notes it read", b["v"] == 2 and b["thought"] and "new" in b["notes"] and S("brief_refresh_requested") == 0, b)
+stamp = lambda: db.execute("SELECT updated_at FROM settings WHERE key='daily_brief'").fetchone()[0]
+db.execute("UPDATE settings SET updated_at='2026-01-01T00:00:00.000Z' WHERE key='daily_brief'"); db.commit()
+d._store_brief(d.memos._db(), None)
+check("when a new thought is refused the old one stays, with its own age (it was shown as written just now)", S("daily_brief")["thought"] == b["thought"]
+      and S("daily_brief")["ts"] >= b["ts"] and stamp() == "2026-01-01T00:00:00.000Z", stamp())
 db.execute("UPDATE settings SET value='1' WHERE key='brief_refresh_requested'"); db.commit()
 d.gemma = G("THOUGHT: Here is your brief."); d._maybe_daily_brief()
 check("asked for and refused: it says it wasn't sure instead of showing filler", S("daily_brief")["thought"] == "" and S("daily_brief")["why"] == "unsure", S("daily_brief"))

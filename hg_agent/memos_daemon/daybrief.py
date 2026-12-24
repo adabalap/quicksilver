@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta, timezone
 
-from .util import words
+from .util import local_day, words
 
 RECENT_DAYS = 3
 MAX_RECENT, MAX_OLDER = 8, 4
@@ -64,7 +64,7 @@ def gather(db, now: datetime) -> dict:
 
 
 def build_prompt(g: dict) -> str:
-    day = lambda r: (r["created_at"] or "")[:10]
+    day = lambda r: local_day(r["created_at"])
     out = ["Recent notes:"] + [f"- ({day(r)}) {_line(r)}" for r in g["recent"]]
     if g["older"]:
         out += ["", "Older notes close to them:"] + [f"- ({day(r)}) {_line(r, 120)}" for r in g["older"]]

@@ -90,6 +90,7 @@ body.ask-docked .fab{display:none}
 .an-sn{font:13px/1.5 var(--fb);color:var(--ink2);overflow-wrap:anywhere}
 .an-sn mark{background:color-mix(in srgb,var(--violet) 18%,transparent);color:inherit;border-radius:3px;padding:0 1px}
 .an-open{margin:2px 0 0;padding-left:18px;font:13px/1.45 var(--fb);color:var(--ink2)}
+.an-open .more{list-style:none;color:var(--mut)}
 .an-strong,.an-related{flex-shrink:0;border-radius:6px;padding:2px 7px;font:600 11px var(--fd)}
 .an-strong{color:var(--teal,#2a9d8f);background:color-mix(in srgb,var(--teal,#2a9d8f) 14%,transparent)}
 .an-related{color:var(--ink2);background:var(--line)}

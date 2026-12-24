@@ -7,8 +7,9 @@ import mediastore as _ms
 from .core import DB_PATH, MAX_BODY_CHARS, _add_revision, _broadcast, _hash, _int_arg, _nanoid, _text, app, get_db, log
 from . import edits as _edits
 from .highlights import strip_hl
-from .notes_common import _enqueue_calendar_deletions, _note_filters, _note_row
+from .notes_common import _enqueue_calendar_deletions, _note_filters, _note_row, spaced_tags
 from .trash import _trash_put
+from .words import hashtags
 
 
 @app.route("/api/notes", methods=["GET"])
@@ -122,8 +123,7 @@ def create_note():
     db.execute("INSERT INTO note_state (note_id, status, body_hash) VALUES (?,?,?)",
                (nid, "raw", _hash(body)))
     # tags from body (#tag syntax)
-    import re
-    for tag in set(t.lower() for t in re.findall(r"#(\w+)", body)):
+    for tag in hashtags(body, spaced_tags(db)):
         db.execute("INSERT OR IGNORE INTO tags (note_id, tag) VALUES (?,?)", (nid, tag))
 
     # Structured reminder (from the Quick Event flow): seed the reminders table
@@ -261,9 +261,9 @@ def update_note(nid):
                             status=excluded.status, body_hash=excluded.body_hash""",
                        (nid, fallback, new_hash))
         # re-sync tags
-        import re
+        typed = hashtags(new_body, spaced_tags(db))       # read before the delete: it may be the only note with one
         db.execute("DELETE FROM tags WHERE note_id=?", (nid,))
-        for tag in set(t.lower() for t in re.findall(r"#(\w+)", new_body)):
+        for tag in typed:
             db.execute("INSERT OR IGNORE INTO tags (note_id, tag) VALUES (?,?)", (nid, tag))
 
     if "status" in data:

@@ -4,7 +4,7 @@ Pure functions over the Quicksilver SQLite database. The model only writes the
 short prose of the digest (and a deterministic fallback covers a failed call), so
 counts, tags and lists in the digest are always facts, never model output."""
 from __future__ import annotations
-import hashlib, json, re, time
+import hashlib, json, time
 from datetime import datetime, timedelta, timezone
 
 from .util import words

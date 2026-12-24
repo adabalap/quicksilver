@@ -12,7 +12,11 @@ character that Latin-1 cannot hold. Genuine text never does both: "café"
 re-encodes to bytes that are not valid UTF-8, and Telugu cannot be encoded as
 Latin-1 at all, so neither is touched.
 """
+import re
+
 from .core import log
+from .notes_common import spaced_tags
+from .words import hashtags
 
 # (table, key column, text column)
 FIELDS = (("enrichments", "rowid", "title"), ("enrichments", "rowid", "summary"),
@@ -64,4 +68,23 @@ def repair(db) -> int:
     if fixed:
         db.commit()
         log.info(f"repaired {fixed} garbled title(s)/text(s) (UTF-8 that had been read as Latin-1)")
+    return fixed
+
+
+def repair_tags(db) -> int:
+    """Telugu (and other Indic) #tags were cut at their first vowel sign until 1.7.1: "#ప్రయాణం" was
+    stored as "ప". Put the whole tag back and take the piece away. Returns how many notes changed."""
+    fixed, spaced = 0, spaced_tags(db)
+    for nid, body in db.execute("SELECT id, body FROM notes WHERE body GLOB '*#[^ -~]*'").fetchall():
+        typed = hashtags(body, spaced)
+        have = {r[0] for r in db.execute("SELECT tag FROM tags WHERE note_id=?", (nid,))}
+        cut = {t.lower() for t in re.findall(r"#(\w+)", body) if not t.isascii()} - typed
+        if not cut & have:
+            continue                      # already whole, or the agent has since replaced them
+        db.executemany("DELETE FROM tags WHERE note_id=? AND tag=?", [(nid, t) for t in cut & have])
+        db.executemany("INSERT OR IGNORE INTO tags (note_id, tag) VALUES (?,?)", [(nid, t) for t in typed if not t.isascii()])
+        fixed += 1
+    if fixed:
+        db.commit()
+        log.info(f"repaired the #tags of {fixed} note(s) that had been cut at a vowel sign")
     return fixed

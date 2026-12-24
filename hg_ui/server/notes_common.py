@@ -8,6 +8,11 @@ from .core import _ISO_TS, get_db
 
 
 # ── Note helpers ─────────────────────────────────────────────────────────────
+def spaced_tags(db) -> list:
+    """Tags in use that have a space in them, so "#nagaram hc" is read whole (words.hashtags)."""
+    return [r[0] for r in db.execute("SELECT DISTINCT tag FROM tags WHERE tag LIKE '% %'")]
+
+
 def _note_row(row) -> dict:
     """Assemble a full note object from the DB (note + enrichment + tags + actions)."""
     db = get_db()

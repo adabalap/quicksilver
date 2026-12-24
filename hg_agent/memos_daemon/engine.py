@@ -1,6 +1,7 @@
 import re, json
 from pathlib import Path
 from .logging_setup import log
+from .util import local_day
 from .prompt import (load_prompt, ASK_SYSTEM_PROMPT,
                      CHAT_SYSTEM_PROMPT, WRITE_SYSTEM_PROMPT, STORY_SYSTEM_PROMPT)
 
@@ -95,8 +96,8 @@ def _json_unescape(raw: str) -> str:
 _MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 def _ask_date(d) -> str:
-    """ " (12 Mar 2024)" from a note's ISO created_at, or "" when it has none."""
-    m = re.match(r"(\d{4})-(\d{2})-(\d{2})", str(d or ""))
+    """ " (12 Mar 2024)" from a note's ISO created_at, on the person's own day, or "" when it has none."""
+    m = re.match(r"(\d{4})-(\d{2})-(\d{2})", local_day(d))
     if not m or not 1 <= int(m.group(2)) <= 12:
         return ""
     return f" ({int(m.group(3))} {_MONTHS[int(m.group(2)) - 1]} {m.group(1)})"

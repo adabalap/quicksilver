@@ -10,7 +10,7 @@ misquoted, and it is as fresh as the last tap.
 import json
 import re
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from flask import jsonify, request
 

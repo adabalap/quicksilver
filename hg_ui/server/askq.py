@@ -45,12 +45,24 @@ FILLER = frozenset("""note notes wrote written write saved save captured anythin
 # with its full form (note_aka.expansions, hg_agent about.py), so "wp" means
 # WordPress to someone who writes about WordPress, and nothing to anyone else.
 
-PENDING_WORDS = frozenset("""pending open left outstanding todo todos unfinished remaining
+PENDING_WORDS = frozenset("""pending outstanding todo todos unfinished remaining
     undone overdue incomplete
     పెండింగ్ మిగిలిన మిగిలినవి మిగిలింది మిగిలాయి బాకీ చేయాల్సిన చేయాల్సినవి చెయ్యాల్సిన చెయ్యాల్సినవి""".split())
+# "open", "left" and "to do" mean unfinished only in some places: not in "open my fedora note",
+# "left shoulder exercises" or "how to do a dnf upgrade".
+_OPEN_TASKS = re.compile(
+    r"\b(?:still|is|are|was|were|what'?s|anything|remains?)\s+(?:still\s+)?open\b(?!\s+source)"
+    r"|\bopen\s+(?:my\s+)?(?:tasks?|items?|to-?dos?|questions?|issues?|points?|actions?|threads?|loops?|ends)\b"
+    r"|\bleft\s+(?:to\b|undone\b|over\b)|\b(?:is|are|what'?s|anything|something|nothing|much|still|things?|tasks?|items?|work)\s+left\b"
+    r"|\bto-do\b|(?<!how )\bto\s+do\b(?!\s+(?:a|an|the|it|that|in|with|this(?!\s+(?:week|month|year|weekend|morning|evening)))\b)", re.I)
+_OPEN_PARTS = frozenset("open left still yet todo todos do task tasks item items thing things action actions work".split())
 DECIDE_WORDS = frozenset("""decide decided decision decisions chose chosen choose settled
-    agreed latest current currently final finally conclusion concluded
+    agreed conclusion concluded
     నిర్ణయం నిర్ణయాలు నిర్ణయించాను నిర్ణయించుకున్నాను నిర్ణయించిన నిర్ణయించుకున్న చివరికి""".split())
+# "What is my current plan for fedora?" wants the newest word on it; "latest notes on fedora" wants
+# notes, newest first; "final exam" and "current affairs" want neither.
+_NOW_WORDS = frozenset("latest newest recent current currently final finally".split())
+_NEWEST = re.compile(r"\b(?:latest|newest|recent|most\s+recent|last\s+few)\s+(?:\w+\s+)?notes?\b", re.I)
 _QWORD = re.compile(r"^\s*(how|why|what|when|which|who|whom|whose|where|is|are|was|were|do|does|did|"
                     r"can|could|should|would|will|shall|explain|summari[sz]e|compare|tell)\b", re.I)
 _FIND = re.compile(r"^\s*(show|find|list|open|pull\s+up|search(\s+for)?|look\s+up|look\s+for)\b(\s+me)?(\s+all)?(\s+(of\s+)?my)?\b"
@@ -200,27 +212,31 @@ def _correct(words, freq, w):
     return best
 
 def parse(db, question, exact=False):
-    """{groups: [[word, alternatives…], …], changes: [{from, to, kind}], intent, searched_for}.
+    """{groups: [[word, alternatives…], …], changes: [{from, to, kind}], intent, whole, newest, searched_for}.
 
     groups hold only content words (stopwords and request words removed); a
     group is satisfied by any of its words. `exact` turns repair off."""
-    raw = _words(question)
+    q = question or ""
+    raw = _words(q)
     content = [w for w in raw if w not in STOP and w not in FILLER]
+    asks = bool(_QWORD.search(q) or _TE_Q.search(q) or "?" in q)
+    newest = bool(_NEWEST.search(q))
     intent = "ask"
-    pend = [w for w in content if w in PENDING_WORDS] or (["todo"] if re.search(r"\bto[\s-]?do\b", question or "", re.I) else [])
-    dec = [w for w in content if w in DECIDE_WORDS]
-    if pend:
+    if any(w in PENDING_WORDS for w in content) or _OPEN_TASKS.search(q):
         intent = "pending"
-    elif dec:
+        content = [w for w in content if w not in PENDING_WORDS and w not in _OPEN_PARTS and w not in ("what's", "whats")]
+    elif any(w in DECIDE_WORDS for w in content) or (asks and not newest and any(w in _NOW_WORDS for w in content)):
         intent = "decide"
-    elif _FIND.search(question or "") and not re.match(r"^\s*(how|why)\b", question or "", re.I):
+        content = [w for w in content if w not in DECIDE_WORDS and w not in _NOW_WORDS] or content
+    elif _FIND.search(q) and not re.match(r"^\s*(how|why)\b", q, re.I):
         intent = "find"
-    elif not _QWORD.search(question or "") and not _TE_Q.search(question or "") and "?" not in (question or "") \
-            and 0 < len(content) <= 4:
+    elif not asks and 0 < len(content) <= 4:
         intent = "find"               # a few bare words ("fedora proot") is a search
-    if intent in ("pending", "decide"):
-        content = [w for w in content if w not in PENDING_WORDS and w not in DECIDE_WORDS
-                   and w not in ("todo", "do")] or content
+    if newest and intent == "find":
+        content = [w for w in content if w not in _NOW_WORDS]
+    # No topic at all: "what's pending?", "show my latest notes". There is nothing to search for;
+    # the open tasks, or the newest notes, are the answer.
+    whole = not content and intent in ("pending", "find")
     if not content:
         content = [w for w in raw if w not in STOP] or raw
 
@@ -250,8 +266,9 @@ def parse(db, question, exact=False):
     # How many asked things the notebook has words for at all. None: the question is about
     # something never written down, and only a meaning match far above the rest may stand.
     known = sum(1 for g in groups if any(_known(words, freq, a) for a in g)) if freq else None
-    return {"groups": groups, "changes": changes, "intent": intent, "known": known,
-            "searched_for": ", ".join(c["to"] for c in changes) or None}
+    return {"groups": groups, "changes": changes if not whole else [], "intent": intent, "known": known,
+            "whole": whole, "newest": newest,
+            "searched_for": (", ".join(c["to"] for c in changes) or None) if not whole else None}
 
 def kw_text(groups):
     """The keyword query: every word and alternative (the search ORs them)."""

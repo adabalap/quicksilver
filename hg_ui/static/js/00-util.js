@@ -426,11 +426,18 @@ const HL_COL = {"\u2060":"y", "\u2061":"g", "\u2062":"p", "\u2064":"b"};
 const HL_SRC = String.raw`\u2063([\u2060\u2061\u2062\u2064])([\s\S]*?)\u2063\u2063|(?<![=!<>])==\{([ygpb])\}(?![\s=])([\s\S]*?)(?<![\s=])==(?!=)`;
 const HL_RE = new RegExp(HL_SRC, "gu");
 const hlText = (m,c1,t1,c2,t2) => t1!==undefined ? t1 : (t2||"");
+// A #tag, as the server reads one (server/words.py): whole in any script, hyphens kept, and only
+// where a "#" starts a word. JavaScript's \w is English letters only, so a Telugu tag was no tag here.
+const HASHTAG_RE = /(^|[^\p{L}\p{N}_/&#])#([\p{L}\p{M}\p{N}_\u200c\u200d-]+)/gu;
+const TAG_AT_CARET = /(^|\s)#([\p{L}\p{M}\p{N}_\u200c\u200d-]*)$/u;
+const bodyTags = body => [...new Set([...String(body||"").matchAll(HASHTAG_RE)].map(m=>m[2].toLowerCase().replace(/^[-_]+|[-_]+$/g,"")).filter(Boolean))];
+// Today's date here, not in UTC: until 5:30 in the morning in India the two differ by a day.
+function localDay(d){ const p=n=>String(n).padStart(2,"0"); d = d || new Date(); return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
 function plainPreview(body){
   // Clean text for feed cards: drop #tags, ==highlight== markers, and md syntax.
   return String(body||"")
     .replace(HL_RE, hlText).replace(/[\u2060-\u2064]/g,"")   // unwrap highlights
-    .replace(/#\w+/g,"")                              // hashtags
+    .replace(HASHTAG_RE,"$1")                          // hashtags
     .replace(/^#{1,6}\s+/gm,"")                        // heading marks
     .replace(/\*\*([^*]+)\*\*/g,"$1").replace(/\*([^*]+)\*/g,"$1")
     .replace(/`([^`]+)`/g,"$1")
@@ -636,7 +643,7 @@ async function tagVocab(){
 // "#" that starts a word, so a mid-word hash (C#, issue#42) is left alone.
 function tagFragmentAt(ta){
   const upto = ta.value.slice(0, ta.selectionStart);
-  const m = upto.match(/(^|\s)#([\w-]*)$/);
+  const m = upto.match(TAG_AT_CARET);
   return m ? m[2] : null;
 }
 async function updateTagSuggestions(){
@@ -665,7 +672,7 @@ async function updateTagSuggestions(){
 function applyTagSuggestion(tag){
   const ta = $("edText");
   const upto = ta.value.slice(0, ta.selectionStart);
-  const m = upto.match(/(^|\s)#([\w-]*)$/);
+  const m = upto.match(TAG_AT_CARET);
   if (!m) return;
   const start = upto.length - m[2].length;
   const rest = ta.value.slice(ta.selectionStart);

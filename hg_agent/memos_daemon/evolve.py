@@ -18,7 +18,7 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 
-from .util import words
+from .util import local_day, words
 
 TABLE = """
 CREATE TABLE IF NOT EXISTS note_changes (
@@ -142,12 +142,20 @@ def candidates(db, now: datetime, limit: int = 3) -> list:
     return out
 
 
+def state(db, now: datetime) -> tuple:
+    """Changes when candidates() could give a new answer: a note, title, tag or relation changed, or the day."""
+    one = lambda q: tuple(db.execute(q).fetchone())
+    return (now.strftime("%Y-%m-%d"), one("SELECT COUNT(*), MAX(updated_at), SUM(hidden), SUM(archived), SUM(protected) FROM notes"),
+            one("SELECT COUNT(*), MAX(enriched_at), MAX(rowid) FROM enrichments"), one("SELECT COUNT(*), MAX(rowid) FROM tags"),
+            one("SELECT COUNT(*), MAX(computed_at) FROM relationships"), one("SELECT COUNT(*) FROM note_changes"))
+
+
 def _cut(body: str) -> str:
     return body if len(body) <= _CHARS else body[:_CHARS].rsplit(" ", 1)[0] + " …"
 
 
 def build_prompt(old: dict, new: dict) -> str:
-    one = lambda name, n: f"{name} ({n['at'][:10]})" + (f"\nTitle: {n['title']}" if n["title"] else "") + f"\n{_cut(n['body'])}"
+    one = lambda name, n: f"{name} ({local_day(n['at'])})" + (f"\nTitle: {n['title']}" if n["title"] else "") + f"\n{_cut(n['body'])}"
     return one("OLD", old) + "\n\n" + one("NEW", new)
 
 

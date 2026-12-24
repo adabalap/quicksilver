@@ -338,7 +338,8 @@ function askNotesHtml(a, t, full, head){
   const cap = full || a.notesOpen ? ns.length : 3;
   const rows = ns.slice(0, cap).map(n=>{
     const lv = NOTE_LEVEL[n.level];
-    const open = (n.open||[]).length ? `<ul class="an-open">${n.open.slice(0,5).map(x=>`<li>${esc(x)}</li>`).join("")}</ul>` : "";
+    const open = (n.open||[]).length ? `<ul class="an-open">${n.open.slice(0,5).map(x=>`<li>${esc(x)}</li>`).join("")}${
+      (n.open_total||0) > 5 ? `<li class="more">and ${n.open_total-5} more</li>` : ""}</ul>` : "";
     return `<button type="button" class="ask-note" data-id="${esc(n.id)}">
       <span class="an-top"><span class="an-t">${esc(n.title||"Untitled")}</span>${lv ? `<span class="${lv[0]}" title="${lv[2]}">${lv[1]}</span>` : ""}</span>
       ${full && n.snippet ? `<span class="an-sn">${askHl(n.snippet, n.terms)}</span>` : ""}${open}

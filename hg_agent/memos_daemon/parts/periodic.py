@@ -66,7 +66,8 @@ class PeriodicMixin:
         log.info(f"  📰 daily brief: a thought from {len(g['recent'])} recent and {len(g['older'])} older note(s)")
 
     def _store_brief(self, db, obj):
-        """Save the brief; None only moves its clock, so a rejected thought isn't retried every minute."""
+        """Save the brief; None only moves its clock, so a rejected thought isn't retried every minute.
+        updated_at stays: the app shows it as the thought's age, and an old thought isn't new again."""
         import json as _j, time as _t
         if obj is None:
             row = db.execute("SELECT value FROM settings WHERE key='daily_brief'").fetchone()
@@ -75,6 +76,10 @@ class PeriodicMixin:
             except Exception:
                 obj = {}
             obj["ts"] = _t.time()
+            if row:
+                db.execute("UPDATE settings SET value=? WHERE key='daily_brief'", (_j.dumps(obj, ensure_ascii=False),))
+                db.commit()
+                return
         db.execute(
             "INSERT INTO settings (key, value) VALUES ('daily_brief', ?) "
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value, "

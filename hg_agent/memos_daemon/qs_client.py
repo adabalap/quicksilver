@@ -38,6 +38,7 @@ from typing import Iterator
 import requests
 
 from .logging_setup import log
+from .util import hashtags
 
 
 def _nanoid(size: int = 8) -> str:
@@ -702,13 +703,10 @@ class QuicksilverClient:
         # (no stale accretion). User-authored #hashtags in the body are
         # preserved: we recompute them from the current body and never delete
         # them. Net set = {body hashtags} ∪ {fresh AI tags}.
-        import re as _re
         body_txt = db.execute("SELECT body FROM notes WHERE id=?",
                               (note_id,)).fetchone()
-        user_tags = set()
-        if body_txt:
-            user_tags = {m.lower() for m in
-                         _re.findall(r"#(\w+)", body_txt["body"] or "")}
+        user_tags = hashtags(body_txt["body"], [r[0] for r in db.execute(
+            "SELECT DISTINCT tag FROM tags WHERE tag LIKE '% %'")]) if body_txt else set()
         ai_tags = set()
         for tag in (enrichment.get("tags") or []):
             t = str(tag).strip().lower().lstrip("#")

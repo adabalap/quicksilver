@@ -495,7 +495,7 @@ def main():
           "tagFragmentAt" in _html and "updateTagSuggestions" in _html
           and 'id="tagSug"' in _html)
     check("tag suggestions ignore mid-word hashes (C#, issue#42)",
-          "(^|\\s)#([\\w-]*)$" in _html)
+          "const TAG_AT_CARET = /(^|\\s)#(" in _html and "upto.match(TAG_AT_CARET)" in _html)
     check("completing a tag never leaves a double space",
           'const pad = /^\\s/.test(rest)' in _html)
     check("compose AI control is two-state On/Off",

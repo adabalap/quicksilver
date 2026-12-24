@@ -17,7 +17,7 @@ captures "these notes are about the same things" well enough to be useful, and
 can be swapped for embeddings later behind this same interface.
 """
 
-import re, math
+import math
 from collections import Counter, defaultdict
 
 from .util import WORD_RE
