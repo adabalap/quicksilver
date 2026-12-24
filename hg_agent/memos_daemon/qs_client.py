@@ -38,6 +38,7 @@ from typing import Iterator
 import requests
 
 from .logging_setup import log
+from .util import hashtags
 
 
 def _nanoid(size: int = 8) -> str:
@@ -204,6 +205,22 @@ class QuicksilverClient:
                 updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
             );
 
+            -- What a note is about, in search words (about.py): the agent's title and
+            -- summary, other words for its topic, and the shorthand it uses with full
+            -- forms. The app indexes `text` (notes_about_fts, triggers in hg_ui fts.py)
+            -- and learns shorthand from `expansions`. src_hash says what it was made
+            -- from; a mismatch puts the note back on the work list.
+            CREATE TABLE IF NOT EXISTS note_aka (
+                id          INTEGER PRIMARY KEY,
+                note_id     TEXT NOT NULL UNIQUE REFERENCES notes(id) ON DELETE CASCADE,
+                aka         TEXT NOT NULL DEFAULT '[]',
+                expansions  TEXT NOT NULL DEFAULT '{}',
+                text        TEXT NOT NULL DEFAULT '',
+                src_hash    TEXT NOT NULL DEFAULT '',
+                model       TEXT NOT NULL DEFAULT '',
+                made_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+            );
+
             -- Ask-your-notes (see hg_ui's schema.sql for the full flow comment).
             -- The agent reads pending rows directly and writes the answer back
             -- both directly (guaranteed persistence even if the PWA's Flask
@@ -301,18 +318,23 @@ class QuicksilverClient:
             CREATE INDEX IF NOT EXISTS idx_att_status ON attachments(transcript_status);
         """)
         db.commit()
-        # Embedding bookkeeping must never touch notes.updated_at (it drives the
-        # list order and the change watermark). Mirror of hg_ui's migration.
+        # Only content changes touch notes.updated_at (it drives the list order,
+        # "edited", and this agent's change watermark): the text, the user's
+        # title, text vs checklist. Never embeddings, archive, pin, hide or
+        # colour. Mirror of hg_ui's core.notes_updated_trigger; same SQL, so the
+        # two never fight over it.
         try:
+            cols = {r[1] for r in db.execute("PRAGMA table_info(notes)")}
+            watch = [c for c in ("body", "user_title", "note_type") if c in cols] or ["body"]
+            want = ("CREATE TRIGGER notes_updated AFTER UPDATE ON notes WHEN "
+                    + " OR ".join(f"NEW.{c} IS NOT OLD.{c}" for c in watch)
+                    + " BEGIN UPDATE notes SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') "
+                      "WHERE id = NEW.id; END;")
             row = db.execute("SELECT sql FROM sqlite_master WHERE type='trigger' "
                              "AND name='notes_updated'").fetchone()
-            if not (row and "embed_model" in (row[0] or "")):
+            if not (row and (row[0] or "") == want):
                 db.execute("DROP TRIGGER IF EXISTS notes_updated")
-                db.execute(
-                    "CREATE TRIGGER notes_updated AFTER UPDATE ON notes "
-                    "WHEN NEW.embedding IS OLD.embedding AND NEW.embed_model IS OLD.embed_model "
-                    "BEGIN UPDATE notes SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') "
-                    "WHERE id = NEW.id; END;")
+                db.execute(want)
                 db.commit()
         except Exception as e:
             log.warning(f"notes_updated trigger migration skipped: {e}")
@@ -681,13 +703,10 @@ class QuicksilverClient:
         # (no stale accretion). User-authored #hashtags in the body are
         # preserved: we recompute them from the current body and never delete
         # them. Net set = {body hashtags} ∪ {fresh AI tags}.
-        import re as _re
         body_txt = db.execute("SELECT body FROM notes WHERE id=?",
                               (note_id,)).fetchone()
-        user_tags = set()
-        if body_txt:
-            user_tags = {m.lower() for m in
-                         _re.findall(r"#(\w+)", body_txt["body"] or "")}
+        user_tags = hashtags(body_txt["body"], [r[0] for r in db.execute(
+            "SELECT DISTINCT tag FROM tags WHERE tag LIKE '% %'")]) if body_txt else set()
         ai_tags = set()
         for tag in (enrichment.get("tags") or []):
             t = str(tag).strip().lower().lstrip("#")
@@ -1112,8 +1131,12 @@ class QuicksilverClient:
         e = db.execute("SELECT title FROM enrichments WHERE note_id=? "
                        "ORDER BY enriched_at DESC, rowid DESC LIMIT 1", (note_id,)).fetchone()
         title = ((e["title"] if e else "") or "").strip()
+        about = self.about_terms(note_id)
+        summ = db.execute("SELECT summary FROM enrichments WHERE note_id=? "
+                          "ORDER BY enriched_at DESC, rowid DESC LIMIT 1", (note_id,)).fetchone()
+        summary = ((summ["summary"] if summ else "") or "").strip()
         mx, ov, cap = self._chunk_params()
-        h = content_hash(emb.tag, title, tags, body, f"{mx}/{ov}/{cap}")
+        h = content_hash(emb.tag, title, tags, body, f"{mx}/{ov}/{cap}|{about}|{summary}")
         self._skips_ready()
         if not force:
             cur = db.execute("SELECT body_hash FROM note_chunks WHERE note_id=? LIMIT 1",
@@ -1137,13 +1160,21 @@ class QuicksilverClient:
                 db.rollback()
                 raise
             return 0
-        header = "\n".join(p for p in (title, " ".join(tags)) if p)
+        header = "\n".join(p for p in (title, " ".join(tags), about) if p)
         rows = []
         for i, c in enumerate(chunks):
             vec = emb.encode((header + "\n" + c) if header else c, kind="passage")
             if vec is None:
                 return -1                     # model went away: keep old index
             rows.append((f"{note_id}:{i}", note_id, i, c, encode_embedding(vec), emb.tag, h))
+        # One more passage for the whole note, in the agent's words (title, summary, other
+        # words), so a long note is found by what it is about, not only by one passage.
+        # idx -1: the app quotes the note's own first passage when this one wins.
+        if summary or about:
+            whole = "\n".join(p for p in (title, summary, about) if p)
+            vec = emb.encode(whole, kind="passage")
+            if vec is not None:
+                rows.append((f"{note_id}:about", note_id, -1, whole, encode_embedding(vec), emb.tag, h))
         try:
             db.execute("DELETE FROM note_chunks WHERE note_id=?", (note_id,))
             db.execute("DELETE FROM index_skips WHERE note_id=?", (note_id,))
@@ -1203,6 +1234,71 @@ class QuicksilverClient:
             sets.append("transcript_model=?"); vals.append(model)
         vals.append(aid)
         self._exec(f"UPDATE attachments SET {', '.join(sets)} WHERE id=?", tuple(vals))
+
+    # ── what a note is about (about.py) ─────────────────────────────────────
+    def about_source(self, note_id: str) -> dict | None:
+        """The note as the about-pass sees it: newest title and summary, tags, body (with media text)."""
+        db = self._db()
+        r = db.execute("SELECT body FROM notes WHERE id=?", (note_id,)).fetchone()
+        if r is None:
+            return None
+        body = strip_highlights(r["body"] or "")
+        mt = self.media_note_text(note_id, body)
+        if mt:
+            body = (body + "\n\n" + mt).strip()
+        e = db.execute("SELECT title, summary FROM enrichments WHERE note_id=? "
+                       "ORDER BY enriched_at DESC, rowid DESC LIMIT 1", (note_id,)).fetchone()
+        tags = [x["tag"] for x in db.execute("SELECT tag FROM tags WHERE note_id=? ORDER BY tag", (note_id,))]
+        return {"title": ((e["title"] if e else "") or "").strip(), "summary": ((e["summary"] if e else "") or "").strip(),
+                "tags": tags, "body": body}
+
+    def notes_needing_about(self, limit: int = 10) -> list:
+        """Enriched notes whose about-words are missing or were made from older text, newest first.
+
+        Only enriched notes: the pass reads the agent's title and summary. A note whose
+        text changed is enriched again first, and its row then no longer matches."""
+        from .about import src_hash
+        db = self._db()
+        rows = db.execute(
+            "SELECT n.id, a.src_hash FROM notes n LEFT JOIN note_aka a ON a.note_id=n.id "
+            "WHERE TRIM(COALESCE(n.body,''))<>'' AND COALESCE(n.hidden,0)=0 "
+            "AND EXISTS (SELECT 1 FROM enrichments e WHERE e.note_id=n.id) "
+            "ORDER BY (a.note_id IS NULL OR a.src_hash='') DESC, n.updated_at DESC LIMIT ?",
+            (int(limit) * 8,)).fetchall()
+        out = []
+        for r in rows:
+            src = self.about_source(r["id"])
+            if src and r["src_hash"] != src_hash(src["title"], src["summary"], src["tags"], src["body"]):
+                out.append(r["id"])
+                if len(out) >= limit:
+                    break
+        return out
+
+    def write_about(self, note_id: str, aka: list, expansions: dict, text: str, h: str, model: str = "") -> None:
+        """Store a note's about-words. An upsert (not REPLACE), so the app's index triggers see an update."""
+        db = self._db()
+        db.execute(
+            "INSERT INTO note_aka (note_id, aka, expansions, text, src_hash, model, made_at) "
+            "VALUES (?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) "
+            "ON CONFLICT(note_id) DO UPDATE SET aka=excluded.aka, expansions=excluded.expansions, "
+            "text=excluded.text, src_hash=excluded.src_hash, model=excluded.model, made_at=excluded.made_at",
+            (note_id, json.dumps(aka, ensure_ascii=False), json.dumps(expansions, ensure_ascii=False),
+             text, h, model))
+        db.commit()
+
+    def about_terms(self, note_id: str) -> str:
+        """The note's other words and full forms, for the passage header ("" if none yet)."""
+        try:
+            r = self._db().execute("SELECT aka, expansions FROM note_aka WHERE note_id=?", (note_id,)).fetchone()
+        except Exception:
+            return ""
+        if not r:
+            return ""
+        try:
+            aka, exp = json.loads(r["aka"] or "[]"), json.loads(r["expansions"] or "{}")
+        except Exception:
+            return ""
+        return " ".join(list(aka) + list(exp.values()))
 
     def notes_needing_index(self, limit: int = 20) -> list:
         """Ids of notes with a non-empty body but no chunks from the ACTIVE model —

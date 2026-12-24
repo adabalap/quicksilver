@@ -1,6 +1,6 @@
 // 93-arrived.js — the Arrived inbox (saves from Medha, texts worth keeping).
 // Split from 92-pulse.js: it is its own feature, opened from the dashboard.
-// Uses fuDay (92-pulse.js), relTime/esc/svgIcon/_localISO (00-util.js).
+// Uses fuDay (92-pulse.js), relTime/esc/svgIcon/localDay (00-util.js).
 
 // ── Arrived: what came in from outside, with a suggestion for each ───────────
 // Saves from Medha's brief and texts worth keeping land here. For each one the
@@ -68,7 +68,7 @@ function svCard(it){
       ${chip("checklist", it.lines>=2
           ? `Checklist<span class="sv-k-n">${it.lines} items</span>` : "Checklist")}
       <label class="sv-k sv-when">Reminder<input type="date"
-        data-sv-date="${fp}" min="${_localISO(new Date())}" aria-label="Remind me on a day you pick"></label>
+        data-sv-date="${fp}" min="${localDay(new Date())}" aria-label="Remind me on a day you pick"></label>
       ${chip("task","Task")}
     </div>
     <button class="sv-drop" data-sv-as="discard" data-sv-fp="${fp}">Discard</button>

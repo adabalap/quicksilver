@@ -7,6 +7,7 @@ from .core import log
 # consults it to pick the FTS path vs the LIKE fallback, so a build WITHOUT FTS5
 # (some Termux/Android SQLite builds) still searches, just without ranking.
 HAS_FTS5 = False
+HAS_ABOUT_FTS = False     # notes_about_fts over note_aka (what the agent says a note is about)
 
 # FTS5's default unicode61 tokenizer treats combining marks (Unicode Mn/Mc) as
 # separators, which shatters Indic-script words at every vowel sign: Telugu
@@ -103,3 +104,71 @@ def _init_fts(db):
         db.execute("INSERT INTO notes_fts (notes_fts) VALUES ('rebuild')")
         db.commit()
     return
+
+
+def _init_about_fts(db):
+    """Index what the agent says each note is about (note_aka.text: title, summary,
+    other words, full forms of shorthand) for keyword search.
+
+    note_aka is written by the agent (about.py); rows are created here too, from
+    the title and summary notes already have, so those are searchable at once and
+    the agent fills in the other words in the background. External-content FTS
+    with sync triggers, like notes_fts. The agent upserts (never REPLACE), so the
+    update trigger fires. Never fatal: without it search uses the body alone."""
+    global HAS_ABOUT_FTS
+    HAS_ABOUT_FTS = False
+    try:
+        db.execute("""CREATE TABLE IF NOT EXISTS note_aka (
+            id INTEGER PRIMARY KEY,
+            note_id TEXT NOT NULL UNIQUE REFERENCES notes(id) ON DELETE CASCADE,
+            aka TEXT NOT NULL DEFAULT '[]', expansions TEXT NOT NULL DEFAULT '{}',
+            text TEXT NOT NULL DEFAULT '', src_hash TEXT NOT NULL DEFAULT '',
+            model TEXT NOT NULL DEFAULT '',
+            made_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))""")
+    except Exception as e:
+        log.info(f"note_aka not created ({e}).")
+        return
+    if not HAS_FTS5:
+        return
+    fresh = not db.execute("SELECT 1 FROM sqlite_master WHERE name='notes_about_fts'").fetchone()
+    try:
+        if fresh:
+            try:
+                db.execute("CREATE VIRTUAL TABLE notes_about_fts USING fts5("
+                           "text, content='note_aka', content_rowid='id', "
+                           f'tokenize="{FTS_TOKENIZE}")')
+            except Exception:
+                db.execute("CREATE VIRTUAL TABLE notes_about_fts USING fts5("
+                           "text, content='note_aka', content_rowid='id')")
+        db.executescript("""
+        CREATE TRIGGER IF NOT EXISTS note_aka_ai AFTER INSERT ON note_aka BEGIN
+          INSERT INTO notes_about_fts (rowid, text) VALUES (new.id, new.text);
+        END;
+        CREATE TRIGGER IF NOT EXISTS note_aka_ad AFTER DELETE ON note_aka BEGIN
+          INSERT INTO notes_about_fts (notes_about_fts, rowid, text) VALUES ('delete', old.id, old.text);
+        END;
+        CREATE TRIGGER IF NOT EXISTS note_aka_au AFTER UPDATE OF text ON note_aka BEGIN
+          INSERT INTO notes_about_fts (notes_about_fts, rowid, text) VALUES ('delete', old.id, old.text);
+          INSERT INTO notes_about_fts (rowid, text) VALUES (new.id, new.text);
+        END;
+        """)
+        # Notes enriched before this (or since the agent last ran): their title and
+        # summary now, the other words when the agent gets to them.
+        db.execute("""
+            INSERT INTO note_aka (note_id, text)
+            SELECT n.id, TRIM(COALESCE(e.title,'') || char(10) || COALESCE(e.summary,''))
+            FROM notes n JOIN enrichments e ON e.id = (
+                SELECT e2.id FROM enrichments e2 WHERE e2.note_id = n.id
+                ORDER BY e2.enriched_at DESC, e2.rowid DESC LIMIT 1)
+            WHERE NOT EXISTS (SELECT 1 FROM note_aka a WHERE a.note_id = n.id)
+              AND TRIM(COALESCE(e.title,'') || COALESCE(e.summary,'')) <> ''""")
+        if fresh:
+            db.execute("INSERT INTO notes_about_fts (notes_about_fts) VALUES ('rebuild')")
+        db.commit()
+        HAS_ABOUT_FTS = True
+    except Exception as e:
+        log.info(f"about index not created ({e}); search uses note text alone.")
+        try:
+            db.rollback()
+        except Exception:
+            pass

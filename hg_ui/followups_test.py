@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Task follow-through API: list, accept (plan / drop), done, drop, not-now, undo, expiry, prefs, stats."""
 import sys, os, tempfile
+from datetime import datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from e2e_test import load_app
 P = F = 0
@@ -49,10 +50,13 @@ db.execute("INSERT INTO settings (key, value) VALUES ('followups_learning', ?)",
 check(cl.get("/api/followups").get_json()["learning"]["disabled"] == ["drop"], "what the agent has learned is shown")
 
 # ── accept a plan
+LIVE = items[0]["move_date"]          # the day the card shows (the row says 2026-10-29)
 r = cl.post(f"/api/followups/{f1}/accept").get_json()
 rm = rems(n)
-check(r["ok"] and r["move"] == "reschedule" and r["date"] == "2026-10-29" and st(f1) == "accepted", "accepting a plan resolves it")
-check(len(rm) == 1 and rm[0]["title"] == "Pay the water bill" and rm[0]["datetime_resolved"] == "2026-10-29"
+check(r["ok"] and r["move"] == "reschedule" and r["date"] == LIVE and st(f1) == "accepted", "accepting a plan resolves it")
+check(r["date"] > datetime.now().date().isoformat() and db.execute("SELECT move_date FROM followups WHERE id=?", (f1,)).fetchone()[0] == LIVE,
+      "…on a day still to come, though the card was written for one long past, and that day is what is remembered")
+check(len(rm) == 1 and rm[0]["title"] == "Pay the water bill" and rm[0]["datetime_resolved"] == LIVE
       and rm[0]["source"] == "user", "…and creates a reminder the agent will turn into a calendar event")
 check(tk("t1") == {"done": 0, "dismissed": 0}, "the task itself stays open")
 check(db.execute("SELECT reminder_id FROM followups WHERE id=?", (f1,)).fetchone()[0] == rm[0]["id"], "the reminder is remembered for undo")

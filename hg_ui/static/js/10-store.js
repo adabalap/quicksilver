@@ -171,7 +171,7 @@ async function localNotes(){
   const ops = (await idb.all("outbox")).sort((a,b)=>a.ts-b.ts);
   for (const op of ops){
     if (op.kind==="create") base.set(op.id, { id:op.id, body:op.body, status:"raw",
-      tags:[...new Set((op.body.match(/#(\w+)/g)||[]).map(t=>t.slice(1)))],
+      tags:bodyTags(op.body),
       action_items:[], related:[], enrichment:null, protected:0, _pending:1,
       created_at:op.iso, updated_at:op.iso });
     else if (op.kind==="patch" && base.has(op.id)){

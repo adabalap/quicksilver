@@ -17,10 +17,12 @@ captures "these notes are about the same things" well enough to be useful, and
 can be swapped for embeddings later behind this same interface.
 """
 
-import re, math
+import math
 from collections import Counter, defaultdict
 
-_TOKEN_RE = re.compile(r"\w+", re.UNICODE)
+from .util import WORD_RE
+
+_TOKEN_RE = WORD_RE                  # whole words in any script (util.py)
 
 # Common English stopwords; for other languages the IDF weighting naturally
 # down-weights frequent tokens, so this list is a light assist, not a crutch.

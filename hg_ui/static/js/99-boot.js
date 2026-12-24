@@ -454,8 +454,9 @@ async function quickArchive(id){
   if (!r){ toast("Couldn't update note","err"); return false; }
   const i = S.notes.findIndex(n=>n.id===id);
   if (i>=0) S.notes.splice(i,1);
-  renderNotes();
-  toast("Archived","ok",{label:"Undo", fn: async ()=>{
+  invalidateViewCache(); renderNotes();
+  // The same endpoint toggles: from the Archive view this is a restore.
+  toast(r.archived ? "Archived" : "Unarchived — back in your notes","ok",{label:"Undo", fn: async ()=>{
     const u = await api(`/notes/${id}/archive`,{method:"POST"}).catch(()=>null);
     if (u){ invalidateViewCache(); await loadNotes(); toast("Restored"); }
     else toast("Couldn't undo","err");

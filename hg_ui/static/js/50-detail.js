@@ -20,6 +20,17 @@ function renderDetail(n){
   const pas = cardBg(n);
 
   let h = "";
+  // An archived note says so at the top, with the way back right there (it was
+  // only in the ⋯ sheet, and easy to miss).
+  if (n.archived) h += `<div class="arch-band" role="status"><span>In your archive</span>
+    <button type="button" class="arch-undo" id="unarchBtn">Unarchive</button></div>`;
+  // This note was overtaken by a newer one, or overtook an older one: said above the text,
+  // because it changes how the text should be read.
+  (n.changes||[]).slice(0,2).forEach(c=>{
+    const old = c.old_id === n.id;
+    h += `<div class="chg-band"><button type="button" class="chg-go" data-pact="open" data-id="${esc(old?c.new_id:c.old_id)}">
+        <span>${old ? "You changed this on "+esc(askDate(c.new_at)) : "This changes what you wrote on "+esc(askDate(c.old_at))}</span><b>${esc(old?c.after:c.before)}</b></button>
+      <button type="button" class="db-ic" data-chg-act="dismiss" data-chg-id="${c.id}" aria-label="Not a change" title="Not a change">✕</button></div>`; });
   // A summary earns its place above a note only when the note is long enough
   // to need one. Over a two-line note it repeats the note, in the agent's
   // words, in the most prominent spot on the screen.
@@ -322,9 +333,9 @@ async function loadCalEvents(nid){
         <span class="cal-i">🗓</span>
         <div style="flex:1"><div class="cal-t">${esc(ev.title)}</div>
           <div class="cal-when">${esc(ev.datetime_resolved||ev.datetime_hint||"")}</div></div>
-        <span style="font-family:var(--fm);font-size:10px;color:var(--teal);font-weight:700">✓ added</span>
+        <span style="font-family:var(--fm);font-size:12px;color:var(--teal);font-weight:700">✓ added</span>
       </div>`).join("")
-      + `<div style="font-family:var(--fm);font-size:10.5px;color:var(--mut);padding:2px 4px 4px">Manage in Google Calendar</div>`;
+      + `<div style="font-family:var(--fm);font-size:12px;color:var(--mut);padding:2px 4px 4px">Manage in Google Calendar</div>`;
   } catch(e){ slot.innerHTML=""; }
 }
 

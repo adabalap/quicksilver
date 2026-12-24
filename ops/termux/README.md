@@ -28,7 +28,7 @@ Inside the **proot**, put the code where the services expect it:
 proot-distro login fedora
 cd ~/sandbox
 ./hg_ui/bin/hg_ui stop; ./hg_agent/bin/hg_agent stop      # the old copies, if running
-git clone --branch update/2026-11-22 https://github.com/adabalap/quicksilver
+git clone https://github.com/adabalap/quicksilver
 mv hg_ui hg_ui.old; mv hg_agent hg_agent.old
 ln -s quicksilver/hg_ui hg_ui; ln -s quicksilver/hg_agent hg_agent
 cd quicksilver && ./deploy.sh --no-restart                 # installs Python packages

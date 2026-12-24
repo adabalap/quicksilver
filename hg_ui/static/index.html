@@ -5,19 +5,19 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content"/>
 <meta name="theme-color" content="#6C5CE7"/>
 <script>
-// Apply the saved theme BEFORE first paint. Doing this in the main script would
-// render one frame of light theme first — a jarring white flash for dark-mode
-// users. Kept tiny and dependency-free so it can run this early.
-// Note: theme is the one thing we DO persist locally even on a remote origin —
-// it's a display preference, not note content, so it carries no privacy weight.
+// Apply the saved look BEFORE first paint: light or dark, app colour, note font and
+// size. In the main script it would show one frame of the default first (a white
+// flash in dark mode). Kept tiny. All of it is stored on this device only, and none
+// of it is note content.
 (function(){
   try{
-    var t = localStorage.getItem("hg_theme") || "system";
-    if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
-    var dark = t === "dark" ||
-      (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
-    var m = document.querySelector('meta[name="theme-color"]');
-    if (m) m.setAttribute("content", dark ? "#2d2766" : "#6C5CE7");
+    var L = function(k){ return localStorage.getItem(k); }, d = document.documentElement.dataset;
+    var t = L("hg_theme") || "system";
+    if (t === "dark" || t === "light") d.theme = t;
+    if (L("hg_scheme")) d.scheme = L("hg_scheme");
+    if (L("hg_black") === "1") d.black = "1";
+    if (L("hg_note_font")) d.nf = L("hg_note_font");
+    if (L("hg_note_size") && L("hg_note_size") !== "m") d.ns = L("hg_note_size");
   }catch(e){}
 })();
 </script>
@@ -45,8 +45,10 @@
 <link rel="stylesheet" href="/css/overlays.css?v=__V__"/>
 <link rel="stylesheet" href="/css/media.css?v=__V__"/>
 <link rel="stylesheet" href="/css/polish.css?v=__V__"/>
+<link rel="stylesheet" href="/css/m3.css?v=__V__"/>
 <link rel="stylesheet" href="/css/themes.css?v=__V__"/>
-</head>
+<link rel="stylesheet" href="/css/dash.css?v=__V__"/>
+<link rel="stylesheet" href="/css/schemes.css?v=__V__"/>
 </head>
 <body>
 
@@ -188,6 +190,18 @@
        than reconciling near-duplicates later. -->
   <div class="tagsug" id="tagSug" hidden></div>
   <div class="ed-aibar" id="edAiHint">Full enrichment — title, tags, tasks, reminders &amp; polish</div>
+  <!-- Formatting, above the keyboard. Writes Markdown (62-format.js). -->
+  <div class="ed-fmt" id="edFmt" role="toolbar" aria-label="Formatting">
+    <button type="button" class="fmt-b" data-fmt="bold" aria-label="Bold" title="Bold"><b class="fmt-tx">B</b></button>
+    <button type="button" class="fmt-b" data-fmt="italic" aria-label="Italic" title="Italic"><i class="fmt-tx">I</i></button>
+    <button type="button" class="fmt-b" data-fmt="heading" aria-label="Heading" title="Heading"><span class="fmt-tx">H</span></button>
+    <button type="button" class="fmt-b" data-fmt="bullet" aria-label="Bulleted list" title="Bulleted list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4.5" cy="6.5" r="1.2" fill="currentColor"/><circle cx="4.5" cy="12" r="1.2" fill="currentColor"/><circle cx="4.5" cy="17.5" r="1.2" fill="currentColor"/><path d="M9 6.5h11M9 12h11M9 17.5h11"/></svg></button>
+    <button type="button" class="fmt-b" data-fmt="num" aria-label="Numbered list" title="Numbered list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><path d="M3.5 5l1.5-1v5" stroke-width="1.6"/><path d="M3.2 13.2c.4-.9 2.6-.9 2.6.4 0 1-2.6 2-2.6 3h2.8" stroke-width="1.6"/></svg></button>
+    <button type="button" class="fmt-b" data-fmt="check" aria-label="Checkbox" title="Checkbox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="6" height="6" rx="1.4"/><path d="M4.8 15.6l1.6 1.6 3-3.2"/><path d="M13 7h7.5M13 16h7.5"/></svg></button>
+    <button type="button" class="fmt-b" data-fmt="outdent" aria-label="Decrease indent" title="Decrease indent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 5H10M21 12h-9M21 19H10"/><path d="M7 9l-3 3 3 3"/></svg></button>
+    <button type="button" class="fmt-b" data-fmt="indent" aria-label="Increase indent" title="Increase indent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 5H10M21 12h-9M21 19H10"/><path d="M4 9l3 3-3 3"/></svg></button>
+    <button type="button" class="fmt-b" data-fmt="quote" aria-label="Quote" title="Quote"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6v12"/><path d="M9.5 8h10M9.5 12h10M9.5 16h7"/></svg></button>
+  </div>
 </div>
 
 <div class="sheet" id="pulseSheet">
@@ -195,7 +209,7 @@
     <button class="ibtn" id="pulseBack" aria-label="Back">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
     </button>
-    <span class="sh-t">Agent Dashboard</span>
+    <span class="sh-t">Dashboard</span>
   </div>
   <div class="sh-sc" id="pulseBody"><div class="spinner"></div></div>
 </div>
@@ -398,52 +412,38 @@
   <aside class="menu-p">
     <div class="menu-hd">
       <div class="menu-nm">పాదరసం</div>
-      <div class="menu-sb" id="verSub">AI Note Agent</div>
+      <div class="menu-sb" id="menuSub"><i></i><span id="verSub">Your notes</span></div>
     </div>
     <div class="menu-scroll">
-    <div class="mstats">
-      <div class="mstat"><div class="mstat-v" id="mN">–</div><div class="mstat-l">Notes</div></div>
-      <div class="mstat"><div class="mstat-v" id="mA">–</div><div class="mstat-l">Done</div></div>
-      <div class="mstat"><div class="mstat-v" id="mP">–</div><div class="mstat-l">Pending</div></div>
+    <!-- What the app does for you, then the notes themselves, then tags, then upkeep. -->
+    <div class="msec">
+      <button type="button" class="mitem" id="pulseItem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="3" width="8" height="10" rx="2"/><rect x="13" y="3" width="8" height="6" rx="2"/><rect x="13" y="11" width="8" height="10" rx="2"/><rect x="3" y="15" width="8" height="6" rx="2"/></svg><span>Dashboard</span><span class="mbadge" id="bFu" style="display:none">0</span></button>
+      <button type="button" class="mitem" id="askItem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"/></svg><span>Ask your notes</span></button>
+      <button type="button" class="mitem" id="draftTagsItem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/><path d="M15 20h5"/></svg><span>Write from tags</span></button>
+      <button type="button" class="mitem" id="weekItem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg><span>Your week</span></button>
     </div>
     <div class="mdiv"></div>
     <div class="msec">
-      <div class="mitem" id="pulseItem" style="font-weight:700">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Agent Dashboard<span class="mbadge" id="bFu" style="display:none">0</span></div>
-      <div class="mitem" id="hlItem">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>Highlights</div>
-      <!-- STASHED (revisit later): Today's note + Templates. Endpoints & handlers
-           remain live; only the menu entries are hidden.
-      <div class="mitem" id="dailyItem">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>Today's note</div>
-      <div class="mitem" id="tplItem">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6M9 13h6M9 17h3"/></svg>Templates</div>
-      -->
-    </div>
-    <div class="mdiv"></div>
-    <div class="msec">
-      <span class="mlbl">Filter</span>
-      <div class="mitem" data-mf="all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="4"/></svg>All notes</div>
-      <div class="mitem" data-mf="raw"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg>Raw</div>
-      <div class="mitem" data-mf="pending"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg>Pending review</div>
-      <div class="mitem" data-mf="approved"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>Approved</div>
-      <div class="mitem" data-lv="archived"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 001 1h12a1 1 0 001-1V8M10 12h4"/></svg>Archived</div>
-      <div class="mitem" data-lv="hidden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10 10 0 0112 20c-7 0-11-8-11-8a18.5 18.5 0 015.06-5.94M9.9 4.24A9 9 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>Stash</div>
+      <button type="button" class="mitem" data-mf="all"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 12h6M9 16h6M9 8h6M5 3h14a1 1 0 011 1v16a1 1 0 01-1 1H5a1 1 0 01-1-1V4a1 1 0 011-1z"/></svg><span>All notes</span><span class="mcount" id="mN">–</span></button>
+      <button type="button" class="mitem" data-mf="pending" id="miPend" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg><span>Waiting for review</span><span class="mcount" id="mP">–</span></button>
+      <button type="button" class="mitem" data-mf="raw" id="miRaw" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg><span>Not organised yet</span><span class="mcount" id="mRaw">–</span></button>
+      <button type="button" class="mitem" id="hlItem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M9 11l-5 5v4h4l5-5M9 11l6-7 5 5-7 6M9 11l4 4"/></svg><span>Highlights</span></button>
+      <button type="button" class="mitem" data-lv="archived"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 001 1h12a1 1 0 001-1V8M10 12h4"/></svg><span>Archived</span></button>
+      <button type="button" class="mitem" data-lv="hidden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10 10 0 0112 20c-7 0-11-8-11-8a18.5 18.5 0 015.06-5.94M9.9 4.24A9 9 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg><span>Stash</span></button>
+      <button type="button" class="mitem" id="trashItem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg><span>Trash</span></button>
     </div>
     <div class="mdiv"></div>
     <div class="msec"><button class="mlbl tg-tog" id="tagsToggle" aria-expanded="true" aria-controls="mTags">Tags<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></button></div>
-    <div class="mtags" id="mTags"><span style="font-size:11px;color:var(--mut);font-family:var(--fm)">Loading…</span></div>
+    <div class="mtags" id="mTags"><span style="font-size:12px;color:var(--mut)">Loading…</span></div>
     <div class="mdiv"></div>
-    <div class="mitem" id="weekItem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>Your week</div>
-    <div class="mitem" id="dupItem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>Possible duplicates</div>
-    <div class="mitem" id="healthItem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>System health</div>
-    <div class="mitem" id="trashItem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>Trash</div>
-    <div class="mitem" id="settingsItem">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Settings</div>
-    <a class="mitem" href="/about.html" style="text-decoration:none;color:inherit">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>About · how it works</a>
+    <div class="msec">
+      <button type="button" class="mitem" id="dupItem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg><span>Possible duplicates</span><span class="mcount" id="mDup"></span></button>
+      <button type="button" class="mitem" id="healthItem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg><span>System health</span></button>
+      <button type="button" class="mitem" id="settingsItem"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>Settings</span></button>
+      <a class="mitem" href="/about.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg><span>About</span></a>
     </div>
-    <div class="mfoot">Data auto-backs up daily on device<br/><span class="mf-man">Manual: <b>hg_ui backup</b> · restore · clear<br/></span><span id="verFoot">పాదరసం</span> · built with 🤍 on Termux</div>
+    </div>
+    <div class="mfoot" id="verFoot">Backed up daily on this phone</div>
   </aside>
 </div>
 
@@ -502,6 +502,7 @@
 <script src="/js/50-detail.js?v=__V__"></script>
 <script src="/js/55-notes.js?v=__V__"></script>
 <script src="/js/60-editor.js?v=__V__"></script>
+<script src="/js/62-format.js?v=__V__"></script>
 <script src="/js/65-realtime.js?v=__V__"></script>
 <script src="/js/70-media.js?v=__V__"></script>
 <script src="/js/72-attachments.js?v=__V__"></script>

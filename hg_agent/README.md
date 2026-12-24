@@ -2,7 +2,7 @@
 
 > **Running on a phone?** Run hg_agent as a supervised service (survives closing the terminal, restarts on crash, starts at boot): see [`ops/termux/README.md`](../ops/termux/README.md).
 
-Version **1.6.9**. A small Python daemon that reads your notes in the Quicksilver (hg_ui) database and quietly adds what
+Version **1.7.1**. A small Python daemon that reads your notes in the Quicksilver (hg_ui) database and quietly adds what
 makes them useful: a title, tags, a summary, links to related notes, the tasks and dates buried in the text, a cleaned-up
 rewrite of short prose, and text pulled out of photos and voice notes. It answers questions about your notes, writes longer
 pieces from them, reads bills from your messages, and keeps Medha's Now brief and notifications in step with what needs you.
@@ -237,6 +237,17 @@ python tools/gen_config_doc.py --check      # every setting is documented and th
 | **1.6.4** | Medha's Now brief holds a slot for the best dated reminder and the longest-waiting task, so a run of bills no longer pushes them out |
 | **1.6.5** | The Now brief lists up to 12 rows (`medha_brief_max_items`), up to 5 actions and 5 undated reminders, each opening its own note; "+N more" appears only beyond that |
 | **1.6.6** | Every item in the Now brief is its own row that opens its note (up to 50, 25 actions, 20 undated reminders); if Medha trims a long list the agent posts what it accepts plus one "+N more" row |
+| **1.7.1** | Reads #tags as the app does (whole in Telugu, hyphens and spaces kept), so a re-run no longer cuts them. Stops re-reading the notebook every minute to look for changed decisions once every pair is compared. A refused daily thought no longer makes the old one look new. Notes are dated for the model on your own day, not UTC's. |
+| **1.7.0** | Notices when a new note changes what an earlier one said (`evolve.py`, setting `changes_enabled`): one narrow model question per close pair, the answer checked against both notes' own words. The daily brief is one thought and one question, checked against the notes (`daybrief.py`); dates, amounts and tasks are the app's job now. Background work waits for Medha instead of loading the built-in model. With `embed_provider: auto`, search moves to Medha's multilingual model once Medha has been up for an hour, and an index built with Medha is no longer thrown away when Medha is down at start-up. Whole Telugu words in related notes, duplicates and search words |
+| **1.6.18** | Search words for every note, in the background: other words for its topic and the shorthand it uses with full forms (one short model call per note, checked: shorthand the note doesn't contain is dropped), stored in `note_aka` and added to the note's passages, plus one whole-note passage in the agent's words. Setting `about_enabled` |
+| **1.6.17** | Ask: each note reaches the model with the date it was written; the answer names what the notes don't cover and, when notes disagree, goes with the newest |
+| **1.6.16** | Released with hg_ui 1.6.16 |
+| **1.6.15** | Released with hg_ui 1.6.15 |
+| **1.6.14** | Released with hg_ui 1.6.14 |
+| **1.6.13** | Ask and Write always fit the model: Medha's current "too long" reply (HTTP 400 `context_length_exceeded`) is recognised; the Write budget counts what each section prompt adds; token estimates carry a 12% margin; a long note is trimmed (head and tail) instead of kept whole; and if Medha still says no, the notes shrink by its own numbers and the step is retried (at most twice) |
+| **1.6.12** | Undated reminders the model found go through the same "is this a task?" test as found tasks, so a name or a title ("Thomas Blackwell DOB") saved as a reminder stays off the brief; reminders you set are always kept |
+| **1.6.11** | The agent installs the same content-only `notes_updated` trigger as hg_ui, so filing a note never moves its change watermark |
+| **1.6.10** | A follow-up answers to the task it follows up: a task the model guessed and you never accepted no longer reaches the widget as a "stalled" nudge after a week (it stays in To review); Not a task / Done / snooze on the task apply to its nudge. `brief-check` now says where every item came from (rules from a text message, set by you, or found by the model in which note, and whether you accepted it) |
 | **1.6.9** | Released with hg_ui 1.6.9 (Write from tags). The agent writes these with the same section-by-section writer as Write; no agent change |
 | **1.6.8** | Re-reading a note keeps each found task's id, age and done state (the brief showed old tasks as "10m" and Done from the widget could miss). Names and titles filed as tasks no longer reach the brief's review list. Follow-ups go to Medha as `nudge`, in their own words, without a "Stalled:" prefix. A quiet start-up log line no longer claims keyword-only search when the built-in model takes over |
 | **1.6.7** | The built-in model is unloaded after 5 idle minutes (`engine_idle_unload_s`), freeing about 3 GB so the camera app is not starved |

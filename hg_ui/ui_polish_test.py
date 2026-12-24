@@ -148,16 +148,17 @@ try:
         c.execute("UPDATE notes SET protected=1 WHERE id=?", (some,)); c.commit()
         pg.evaluate("openPulse()"); pg.wait_for_timeout(1500)
         txt = pg.locator("#pulseBody").inner_text()
-        check(not [x for x in pg.locator(".dtile").all_inner_texts() if "Protected" in x],
-              "no 'Protected' tile: it counts a setting, not something to do")
-        low = txt.lower(); order = [low.find(s) for s in ("needs a decision", "today", "this week", "agent status")]
-        check(all(i >= 0 for i in order) and order == sorted(order), f"dashboard order: decisions → today → week → status ({order})")
+        check("Protected" not in txt, "no 'Protected' count: it is a setting, not something to do")
+        low = txt.lower(); order = [low.find(s) for s in ("coming up", "needs a decision", "last 7 days")] + [low.rfind("agent is o")]
+        check(all(i >= 0 for i in order) and order == sorted(order), f"dashboard order: coming up → decisions → week → agent ({order})")
+        moves = pg.locator("#fuSlot .fu-i[data-fu-move=reschedule] .fu-go").all_inner_texts()
+        check(moves and not any("2 Nov" in m for m in moves), f"a plan written weeks ago offers a day that is still to come ({moves})")
         check(txt.find("Good ") == 0 or txt.find("Late night") == 0, "it opens with a greeting")
         check(pg.locator(".pulse-hero").count() == 0, "the stats-first hero is gone")
-        check("Today the agent" in txt, "today's work is summarised in a sentence")
+        pg.locator(".db-ag > summary").click(); pg.wait_for_timeout(200)
+        check("Today it " in pg.locator(".db-ag").inner_text(), "the agent's day is one sentence, a tap away")
         check(pg.locator(".dbar-n").count() == 7 and pg.locator(".dbar-d").count() == 7, "the week chart labels every bar with its value and day")
         check(pg.locator("[role=img][aria-label^='Notes captured']").count() == 1, "…and has a text alternative")
-        check(pg.locator(".dtile").count() <= 3 and all(int(x or 0) > 0 for x in pg.locator(".dtile-n").all_inner_texts()), "tiles with zero are hidden")
         check(pg.locator("#pulseBody .ic").count() >= 8 and not re.search(r"[☀-➿\U0001F300-\U0001FAFF]", txt), "the dashboard uses line icons, not emoji")
         check(pg.evaluate("document.querySelector('#pulseBody').scrollWidth <= document.querySelector('#pulseBody').clientWidth + 1"), "no sideways scroll on a phone")
         check(pg.locator("#fuSlot .fu-i").count() == 3, "three follow-up cards are waiting")
@@ -182,10 +183,10 @@ try:
 
         # drawer alignment
         pg.evaluate("document.querySelector('#burgerBtn').click()"); pg.wait_for_timeout(400)
-        xs = pg.evaluate("[...document.querySelectorAll('#menuLayer .msec .mitem > svg')].map(s => Math.round(s.getBoundingClientRect().left))")
+        xs = pg.evaluate("[...document.querySelectorAll('#menuLayer .mitem:not([hidden]) > svg')].map(s => Math.round(s.getBoundingClientRect().left))")
         check(len(set(xs)) == 1, f"drawer icons share one left edge: {sorted(set(xs))}")
         bx = pg.evaluate("(()=>{const b=document.querySelector('#bFu'); b.style.display='block'; b.textContent='2'; const r=b.getBoundingClientRect(), p=b.parentElement.getBoundingClientRect(); return p.right-r.right})()")
-        check(0 <= bx <= 14, f"the drawer badge sits on the right edge ({bx}px in)")
+        check(0 <= bx <= 16, f"the drawer badge sits on the right edge ({bx}px in)")
         pg.evaluate("document.querySelector('#menuBk').click()")
 
         # shortcuts and share landing
@@ -223,11 +224,11 @@ try:
         check("brand new note" in pg.locator("#feed").inner_text() and abs(pg.evaluate("document.querySelector('.main').scrollTop") - y0) < 80, "a new note appears without throwing you back to the top")
         pg.evaluate("openPulse()"); pg.wait_for_timeout(1500)
         pg.evaluate("document.querySelector('#pulseBody details') && (document.querySelector('#pulseBody details').open = true)")
-        pg.evaluate("document.querySelector('#pulseBody .dcard').__keep = 'dash node'")
+        pg.evaluate("document.querySelector('#pulseBody .db-wk').__keep = 'dash node'")
         pg.evaluate("document.querySelector('#pulseBody').scrollTop = 200"); pg.wait_for_timeout(200)
         yd = pg.evaluate("document.querySelector('#pulseBody').scrollTop")
         pg.evaluate("openPulse(true)"); pg.wait_for_timeout(1200); pg.evaluate("openPulse(true)"); pg.wait_for_timeout(1200)
-        check(pg.evaluate("document.querySelector('#pulseBody .dcard').__keep") == "dash node", "a quiet dashboard refresh leaves unchanged sections alone")
+        check(pg.evaluate("document.querySelector('#pulseBody .db-wk').__keep") == "dash node", "a quiet dashboard refresh leaves unchanged sections alone")
         check(abs(pg.evaluate("document.querySelector('#pulseBody').scrollTop") - yd) < 2, "…and keeps your scroll position")
         check(pg.evaluate("!document.querySelector('#pulseBody details') || document.querySelector('#pulseBody details').open"), "…and what you opened stays open")
         pg.evaluate("document.querySelector('#pulseSheet').classList.remove('on')")
@@ -320,7 +321,7 @@ try:
           // target can be met by a flat white or black, which clears contrast
           // while throwing away the hue that made the ink the card's own.
           let gen = 0, genBad = 0, flat = 0;
-          for (const th of Object.values(_themeRegistry()))
+          for (const th of Object.values(_themeRegistry()).filter(t=>t.label !== 'Index card'))   // its colours are strips, never paper
             for (const [pal, d] of [[th.light, false], [th.dark, true]])
               for (const p of pal) { gen++;
                 const ink = _inkFor(p, 7.0, d?0.16:0.38, d?0.42:0.62, d);
@@ -376,9 +377,13 @@ try:
         _bad_violet = []
         for _fn in sorted(os.listdir(_cssdir)):
             if not _fn.endswith(".css"): continue
-            for _i, _ln in enumerate(open(os.path.join(_cssdir, _fn), encoding="utf-8"), 1):
-                if "background:var(--violet)" in _ln and _re.search(r"color:#fff(?![0-9a-fA-F])", _ln):
-                    _bad_violet.append(f"{_fn}:{_i}")
+            # Whole rules, not lines: a rule split over two lines (1.6.9's Draft
+            # button) put the fill on one and the white on the next.
+            _src = open(os.path.join(_cssdir, _fn), encoding="utf-8").read()
+            for _m in _re.finditer(r"\{[^{}]*\}", _src):
+                _blk = _m.group(0)
+                if "background:var(--violet)" in _blk and _re.search(r"(?<![-\w])color:#fff(?![0-9a-fA-F])", _blk):
+                    _bad_violet.append(f"{_fn}:{_src.count(chr(10), 0, _m.start()) + 1}")
         check(not _bad_violet, f"no violet fill hard-codes white text over it: {_bad_violet[:4]}")
         _base = open(os.path.join(_cssdir, "base.css"), encoding="utf-8").read()
         check(_base.count("--on-violet:") == 3 and _base.count("--prism-soft:") == 3,
@@ -555,7 +560,7 @@ try:
         pg.evaluate("openPulse()"); pg.wait_for_timeout(1500)
         t2 = pg.locator("#pulseBody").inner_text()
         check("all caught up" in t2.lower() and pg.locator(".dtile").count() == 0, "an empty dashboard is calm: caught up, no zero tiles")
-        check("isn't running" in t2 and "notes to reflect on" not in t2,
+        check("agent is off" in t2.lower() and "notes to reflect on" not in t2,
               f"an empty brief with the agent stopped says so, rather than blaming a lack of notes")
         check(not errs, f"no script errors on a fresh install: {errs[:2]}")
         b.close()

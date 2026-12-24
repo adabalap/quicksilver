@@ -8,7 +8,7 @@ from flask import jsonify, request
 
 import retrieval as _rv
 
-from . import fts
+from . import askq as _askq, fts
 from .core import _settings_json, app, get_db, log
 from .notes_common import _note_filters, _note_row
 from .settings import _get_prefs
@@ -70,16 +70,15 @@ def _parse_temporal(q):
     def day0(offset=0):
         d = local.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=offset)
         return d.astimezone(timezone.utc).replace(tzinfo=None)
+    def jan1(year):
+        return datetime(year, 1, 1).astimezone().astimezone(timezone.utc).replace(tzinfo=None)
 
     # Ordered longest-first so "last year this time" wins over "last year".
     patterns = [
         (r"\b(last year (?:around )?this time|this time last year)\b",
-         lambda: (now.replace(year=now.year - 1) - timedelta(days=15),
-                  now.replace(year=now.year - 1) + timedelta(days=15))),
-        (r"\b(last year)\b",
-         lambda: (now.replace(year=now.year - 1) - timedelta(days=30),
-                  now.replace(year=now.year - 1) + timedelta(days=30))),
-        (r"\b(this year)\b",      lambda: (now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0), now)),
+         lambda: (now - timedelta(days=365 + 15), now - timedelta(days=365 - 15))),
+        (r"\b((?:last|past|previous) year)\b", lambda: (jan1(local.year - 1), jan1(local.year))),
+        (r"\b(this year)\b",      lambda: (jan1(local.year), now)),
         (r"\b(yesterday)\b",      lambda: (day0(1), day0(0))),
         (r"\b(today)\b",          lambda: (day0(0), now)),
         (r"\b(this week)\b",      lambda: (day0(local.weekday()), now)),
@@ -199,12 +198,28 @@ def _keyword_ranked(db, text, time_filter="", time_params=None):
                 f"WHERE notes_fts MATCH ?{time_filter}{vis} ORDER BY f.rank LIMIT 200",
                 [fts_q] + time_params).fetchall()
             ids = [r["id"] for r in rows]
+            if fts.HAS_ABOUT_FTS:
+                # What the agent says the note is about (title, summary, other words,
+                # full forms of its shorthand), fused with the body hits by rank. A
+                # note written "fn.php excl cat" is found by "wordpress category".
+                arows = db.execute(
+                    f"SELECT n.id FROM notes_about_fts f JOIN note_aka a ON a.id = f.rowid "
+                    f"JOIN notes n ON n.id = a.note_id "
+                    f"WHERE notes_about_fts MATCH ?{time_filter}{vis} ORDER BY f.rank LIMIT 200",
+                    [fts_q] + time_params).fetchall()
+                fused = {}
+                for w, lst in ((1.0, ids), (0.8, [r["id"] for r in arows])):
+                    for pos, i in enumerate(lst):
+                        fused[i] = fused.get(i, 0.0) + w / (60 + pos)
+                ids = sorted(fused, key=lambda i: -fused[i])
             # Tags aren't in the body index; append tag matches so #telecom still
             # finds its notes (after the body hits: a tag is a weaker signal).
+            # Per word, not the whole query: "wordpress category" finds #wordpress.
+            tterms = [text.lower()] + [t for t in dict.fromkeys(terms) if len(t) >= 3 and t not in _askq.STOP]
             trows = db.execute(
                 f"SELECT DISTINCT n.id FROM notes n JOIN tags t ON t.note_id=n.id "
-                f"WHERE t.tag LIKE ?{time_filter}{vis}",
-                [f"%{text.lower()}%"] + time_params).fetchall()
+                f"WHERE ({' OR '.join('LOWER(t.tag) LIKE ?' for _ in tterms)}){time_filter}{vis}",
+                [f"%{t}%" for t in tterms] + time_params).fetchall()
             seen = set(ids)
             ids += [r["id"] for r in trows if r["id"] not in seen]
             seen = set(ids)
@@ -216,8 +231,9 @@ def _keyword_ranked(db, text, time_filter="", time_params=None):
     like = f"%{text.lower()}%"
     rows = db.execute(
         f"SELECT DISTINCT n.id FROM notes n LEFT JOIN tags t ON t.note_id=n.id "
-        f"WHERE (lower(n.body) LIKE ? OR lower(t.tag) LIKE ?){time_filter}{vis}",
-        [like, like] + time_params).fetchall()
+        f"LEFT JOIN note_aka a ON a.note_id=n.id "
+        f"WHERE (lower(n.body) LIKE ? OR lower(t.tag) LIKE ? OR lower(COALESCE(a.text,'')) LIKE ?){time_filter}{vis}",
+        [like, like, like] + time_params).fetchall()
     ids = [r["id"] for r in rows]
     seen = set(ids)
     return ids + [i for i in _transcript_hits(db, text, time_filter, vis, time_params) if i not in seen]
@@ -308,8 +324,10 @@ def _retrieve(db, text, kw_text, kind, time_filter="", time_params=None):
         if d and "chunk_idx" in d:
             ch = db.execute("SELECT idx, text FROM note_chunks WHERE note_id=? "
                             "AND model=? ORDER BY idx", (i, model)).fetchall()
+            # The whole-note passage (idx -1) is the agent's words, not the note's:
+            # when it wins, quote the note from its start.
             d["chunk_text"] = _rv.excerpt_from_chunks(
-                [(c[0], c[1]) for c in ch], d["chunk_idx"], MAX_ASK_EXCERPT_CHARS)
+                [(c[0], c[1]) for c in ch if c[0] >= 0], max(0, d["chunk_idx"]), MAX_ASK_EXCERPT_CHARS)
     if kind == "ask":
         # The % shown beside a source must agree with its position. Order by that same number: meaning
         # score, plus a bonus when the note also contains the asked words, and a flat 0.6 for a note found
@@ -321,12 +339,22 @@ def _retrieve(db, text, kw_text, kind, time_filter="", time_params=None):
             if sc is None:
                 return 0.6
             return min(1.0, sc + (0.15 if d.get("src") == "both" else 0.0))
+        # Every candidate's own meaning score, so Ask can judge a keyword hit's evidence too.
+        for i in ids:
+            if i in best and i in info and "sim" not in info[i]:
+                info[i]["sim"] = best[i][0]
         pos = {i: n for n, i in enumerate(ids)}
         ids = sorted(ids, key=lambda i: (-_eff(i), pos[i]))
         for i in ids:
             if i in info:
                 info[i]["score"] = round(_eff(i), 3)
-    return {"ids": ids, "info": info, "mode": "hybrid", "qvec": qvec}
+    sims = [b[0] for b in best.values()]
+    standout = None
+    if len(sims) >= 8:
+        m = sum(sims) / len(sims)
+        sd = (sum((x - m) ** 2 for x in sims) / len(sims)) ** 0.5
+        standout = (m, sd)
+    return {"ids": ids, "info": info, "mode": "hybrid", "qvec": qvec, "standout": standout}
 
 @app.route("/api/search", methods=["GET"])
 def semantic_search():

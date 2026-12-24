@@ -47,7 +47,8 @@ from datetime import datetime, timedelta, timezone
 from flask import jsonify, request
 
 from .core import _broadcast, _hash, _nanoid, _now, app, get_db, log
-from .notes_common import _note_row
+from .notes_common import _note_row, spaced_tags
+from .words import hashtags
 
 KINDS = ("note", "checklist", "reminder", "task", "append", "link", "discard")
 PROPOSABLE = ("note", "checklist", "reminder", "task", "append", "link")
@@ -204,7 +205,7 @@ def _create(db, body, title, note_type, no_actions, no_reminders):
         (nid, body, note_type, title, 1 if no_actions else 0, 1 if no_reminders else 0))
     db.execute("INSERT INTO note_state (note_id, status, body_hash) VALUES (?,?,?)",
                (nid, "raw", _hash(body)))
-    for tag in set(t.lower() for t in re.findall(r"#(\w+)", body)):
+    for tag in hashtags(body, spaced_tags(db)):
         db.execute("INSERT OR IGNORE INTO tags (note_id, tag) VALUES (?,?)", (nid, tag))
     return nid
 

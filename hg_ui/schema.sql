@@ -126,6 +126,26 @@ CREATE TABLE IF NOT EXISTS reminders (
     created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
+-- ── A newer note that changes an earlier one (computed by daemon, evolve.py) ──
+-- One row per pair ever checked: 'none' means the model compared them and found no
+-- change, so a pair is never asked about twice. before_text/after_text are what each
+-- note says, checked against that note's words before they are stored.
+CREATE TABLE IF NOT EXISTS note_changes (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    old_id      TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    new_id      TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    topic       TEXT NOT NULL DEFAULT '',
+    before_text TEXT NOT NULL DEFAULT '',
+    after_text  TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','ok','dismissed','none')),
+    src_hash    TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    resolved_at TEXT,
+    UNIQUE(old_id, new_id)
+);
+CREATE INDEX IF NOT EXISTS idx_note_changes_old ON note_changes(old_id, status);
+CREATE INDEX IF NOT EXISTS idx_note_changes_new ON note_changes(new_id, status);
+
 -- ── Note relationships (computed by daemon) ───────────────────────────────────
 CREATE TABLE IF NOT EXISTS relationships (
     note_id_a   TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
@@ -188,6 +208,18 @@ CREATE INDEX IF NOT EXISTS idx_ask_status ON ask_requests(status);
 -- qs_client.index_note_chunks). One row per ~500-char chunk, tagged with the
 -- embedding model so vectors from different models are never compared.
 -- body_hash identifies what the chunks were built from; unchanged -> no re-embed.
+-- What a note is about, in search words: the agent's title and summary, other
+-- words for its topic, and the shorthand it uses with full forms (hg_agent
+-- about.py). Indexed by notes_about_fts (server/fts.py); Ask learns the
+-- person's shorthand from `expansions`.
+CREATE TABLE IF NOT EXISTS note_aka (
+    id INTEGER PRIMARY KEY,
+    note_id TEXT NOT NULL UNIQUE REFERENCES notes(id) ON DELETE CASCADE,
+    aka TEXT NOT NULL DEFAULT '[]', expansions TEXT NOT NULL DEFAULT '{}',
+    text TEXT NOT NULL DEFAULT '', src_hash TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    made_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+
 CREATE TABLE IF NOT EXISTS note_chunks (
     id          TEXT PRIMARY KEY,
     note_id     TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
@@ -202,8 +234,11 @@ CREATE INDEX IF NOT EXISTS idx_chunks_note  ON note_chunks(note_id);
 CREATE INDEX IF NOT EXISTS idx_chunks_model ON note_chunks(model);
 
 -- ── Triggers: auto-update updated_at ─────────────────────────────────────────
+-- Replaced at start-up by server/core.py's _NOTES_UPDATED_TRIGGER, which fires only
+-- for content changes (body, user_title, note_type). Before migrations add
+-- user_title, it can only watch the body.
 CREATE TRIGGER IF NOT EXISTS notes_updated
-    AFTER UPDATE ON notes
+    AFTER UPDATE OF body ON notes
     BEGIN UPDATE notes SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
           WHERE id = NEW.id; END;
 

@@ -64,6 +64,8 @@ document.addEventListener("click", async e=>{
     renderSettings();                    // reflect the new selection
     return; }
   // Note-colour theme — same immediate-apply, locally-persisted pattern.
+  const nfb = t.closest("[data-note-font-set]");
+  if (nfb){ setNoteFont(nfb.dataset.noteFontSet); return; }
   const ntb = t.closest("[data-note-theme-set]");
   if (ntb){ setNoteTheme(ntb.dataset.noteThemeSet); return; }
   // Connection mode — switching reloads the page against the new API_BASE.
@@ -113,11 +115,15 @@ document.addEventListener("click", async e=>{
     try { await api("/followups/refresh",{method:"POST"}); toast("Checking your tasks — look at the dashboard in a minute","ok"); }
     catch(e){ toast("Couldn't start the check","err"); }
     return; }
-  if (t.closest("#consolYes")){
-    await api("/consolidation/accept",{method:"POST"}).catch(()=>{});
-    $("consolCard").innerHTML = `<div class="consol"><div class="consol-b">
-      ✨ Drafting your consolidated note — it'll appear in your feed shortly.</div></div>`;
-    return; }
+  if (t.closest("#consolYes")){ await consolWrite(t.closest("#consolYes").dataset.tag); return; }
+  const chgB = t.closest("[data-chg-act]");
+  if (chgB){ chgB.disabled = true; await chgAct(chgB.dataset.chgAct, +chgB.dataset.chgId); return; }
+  const upB = t.closest("[data-up-bill]");
+  if (upB){ openBill(upB.dataset.upBill); return; }
+  const lookB = t.closest("[data-look]");
+  if (lookB){ setLook(lookB.dataset.look, lookB.dataset.v); return; }
+  const brA = t.closest("[data-brief-ask]");
+  if (brA){ closeOverlays(); switchView("vNotes"); setAskKind("notes"); setAskMode(true); await askQuestion(brA.dataset.briefAsk); return; }
   if (t.closest("#consolNo")){
     await api("/consolidation/dismiss",{method:"POST"}).catch(()=>{});
     $("consolCard").innerHTML = ""; return; }
@@ -127,13 +133,14 @@ document.addEventListener("click", async e=>{
     // button (empty-brief state), show inline progress. Never overflow the icon.
     if (b){
       if (b.classList.contains("brief-refresh")){ b.classList.add("spinning"); b.disabled = true; }
-      else { b.textContent = "Composing…"; b.disabled = true; }
+      else { b.textContent = "Thinking…"; b.disabled = true; }
     }
+    briefWait();
     try { await api("/brief/refresh", {method:"POST"});
       toast(S.stats && S.stats.agent_alive === false
-        ? "Asked — the agent will write it when it's running"
-        : "Brief composing — check back in a minute ✨","ok");
-    } catch(e){ toast("Couldn't request brief","err"); }
+        ? "Asked. The agent will do it when it's running."
+        : "Reading your recent notes. It takes a minute or two.","ok");
+    } catch(e){ toast("Couldn't ask for it","err"); if (b){ b.classList.remove("spinning"); b.disabled = false; } }
     return; }
   const pact = t.closest("[data-pact]");
   if (pact){
@@ -324,14 +331,23 @@ document.addEventListener("click", async e=>{
     if (c2){ c2.scrollIntoView({block:"center",behavior:"smooth"});
       c2.classList.remove("flash"); void c2.offsetWidth; c2.classList.add("flash"); }
     return; }
+  const exb = t.closest("[data-ask-exact]"), bey = t.closest("[data-ask-beyond]"), these = t.closest("[data-ask-these]");
+  if (exb || bey || these){
+    const a = S.askThread[(exb||bey||these).dataset.askExact ?? (exb||bey||these).dataset.askBeyond ?? (exb||bey||these).dataset.askThese];
+    if (!a) return;
+    if (exb) await askQuestion(a.question, false, null, {exact:true});
+    else if (bey) await askQuestion(a.question, true, null, {kind:"chat"});
+    else await askQuestion(a.question, false, null, {intent:"ask", exact:a.exact});
+    return; }
+  const askNote = t.closest(".ask-note[data-id]");
+  if (askNote){ await openDetail(askNote.dataset.id); return; }
   const askAct = t.closest(".ask-more[data-act]");
   if (askAct && S.askThread[askAct.dataset.t]){
     const turn = S.askThread[askAct.dataset.t], act = askAct.dataset.act;
     if (act==="more-refs") turn.moreOpen = true;
-    if (act==="show-others") turn.otherOpen = true;
-    if (act==="hide-others") turn.otherOpen = false;
+    if (act==="more-notes") turn.notesOpen = true;
     renderAskPanel(); return; }
-  const refCard = t.closest(".ask-ref-card[data-id], .ask-other[data-id]");
+  const refCard = t.closest(".ask-ref-card[data-id]");
   if (refCard){ await openDetail(refCard.dataset.id); return; }
   if (t.closest("#refreshBtn")){
     $("refreshBtn").classList.add("spin"); await refreshAll();
@@ -539,7 +555,7 @@ document.addEventListener("click", async e=>{
     if (r){ S.cur.pinned=r.pinned; renderDetail(S.cur); renderNotes();
       toast(r.pinned?"📌 Pinned to top":"Unpinned","ok"); }
     return; }
-  if (t.closest("#archBtn")){
+  if (t.closest("#archBtn") || t.closest("#unarchBtn")){
     if (!S.cur) return;
     const r = await api("/notes/"+S.cur.id+"/archive",{method:"POST"}).catch(()=>null);
     if (r){

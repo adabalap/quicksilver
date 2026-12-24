@@ -91,6 +91,8 @@ def cmd_brief_check(args, cfg):
                       manual_bills_only=not sms_on, reminders=bool(cfg.get("medha_brief_reminders", True)),
                       followups=bool(cfg.get("medha_brief_followups", True)), actions=bool(cfg.get("medha_brief_actions", True)),
                       review=bool(cfg.get("medha_brief_review", True)))
+    from . import brief_actions as _ba
+    dec = _ba.decisions(db)
     items = mb.pick(cands, {}, limit=max(3, int(cfg.get("medha_brief_max_items", 50))), app_base=(cfg.get("medha_brief_link") or "").strip())
     days_lim = int(cfg.get("medha_brief_notify_days", 0)); notif_max = int(cfg.get("medha_brief_notify_max", 3))
     wanted = {c["key"] for c in mb.notify_wanted(cands, notif_max, days_lim, lead_min=int(cfg.get("medha_notify_lead_min", 30)))}
@@ -110,6 +112,7 @@ def cmd_brief_check(args, cfg):
         else:
             why = f"no notification: over the limit of {notif_max}"
         print(f"  [{c['kind']}] {c['title'][:50]:50} days={c.get('days','-')}  score={c['score']}  → {why}")
+        print(f"      from: {mb.origin(db, c, dec)}")
     if client:
         try:
             waiting = (client.actions(0) or {}).get("items") or []

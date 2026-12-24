@@ -1,7 +1,7 @@
 """Highlight markers: invisible-character storage, stripping, and the one-time migration from the old ==text== form."""
 import re
 
-from .core import _NOTES_UPDATED_TRIGGER, log
+from .core import notes_updated_trigger, log
 
 
 # ── Highlights ────────────────────────────────────────────────────────────────
@@ -40,7 +40,7 @@ def _migrate_highlights(db) -> int:
         try:
             db.executemany("UPDATE notes SET body=?, updated_at=? WHERE id=?", todo)
         finally:
-            db.execute(_NOTES_UPDATED_TRIGGER)
+            db.execute(notes_updated_trigger(db))
     db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('hl_migrated_v2','1')")
     db.commit()
     if todo:

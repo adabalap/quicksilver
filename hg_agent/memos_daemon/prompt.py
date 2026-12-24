@@ -163,6 +163,8 @@ ASK_SYSTEM_PROMPT = """You are answering a question using ONLY the notes provide
 Rules:
 - Answer ONLY using what the notes actually say. Never use outside knowledge, and never guess or fill in a gap the notes don't cover.
 - If the notes don't actually answer the question, say so plainly in one sentence. A confident-sounding wrong answer is worse than an honest "your notes don't cover that."
+- If the notes answer only part of the question, answer that part, then add one short sentence starting "Your notes don't say" that names what is missing.
+- Each note shows the date it was written. When notes disagree, the newest one is the current state: say so, with its date.
 - Be concise: a few sentences, not an essay. Synthesize in your own words — never copy a note's wording verbatim.
 - Each note below is numbered like "### [1] Title". After every sentence or claim, add the number of the note it came from in square brackets, e.g. "Your appointment is Tuesday at 3pm [1]." If a claim uses two notes, write [1][2]. Only use numbers that appear below — never invent one, and never add a number to a claim the notes don't support.
 - End your reply with a new line starting exactly with "SOURCES:" followed by the comma-separated numbers of the notes your answer relied on, e.g. "SOURCES: 1, 3". If you didn't use any, write "SOURCES: none".

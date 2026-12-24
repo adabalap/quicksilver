@@ -54,7 +54,7 @@ def system_health():
     })
 
 # ── API: Stats ────────────────────────────────────────────────────────────────
-APP_VERSION = "1.6.9"      # bump when you ship a user-visible release
+APP_VERSION = "1.7.1"      # bump when you ship a user-visible release
 # Bump when the page starts needing new routes; the page warns if the server is
 # older. This lives in Python ON PURPOSE -- it is the one thing in /api/version
 # that reports the RUNNING code. `build` next to it is read out of about.html at
@@ -65,8 +65,9 @@ APP_VERSION = "1.6.9"      # bump when you ship a user-visible release
 # inbox (/api/saved, /decide, /undo). 9 = reminders carry bill_id/bill_due and
 # /api/stats?tz= returns reminders_due, which the tab badges now count.
 # 10 = Arrived: /api/saved items carry proposals and a "done" list; decide
-# takes append and link.
-API_LEVEL = 10
+# takes append and link. 11 = /api/today, /api/changes, and briefs that carry a
+# thought and a question instead of a list.
+API_LEVEL = 11
 
 def _build_id() -> str:
     """The build stamp written into static/about.html at packaging time."""

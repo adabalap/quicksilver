@@ -109,7 +109,11 @@ if sync_playwright:
         posted = []
         pg.on("request", lambda rq: rq.url.endswith("/api/ask") and rq.method == "POST" and posted.append(rq.post_data_json))
         pg.goto(f"http://127.0.0.1:{PORT}/"); pg.wait_for_timeout(2000)
-        pg.evaluate("setAskMode(true); setAskKind('write')"); pg.wait_for_timeout(600)
+        pg.evaluate("document.getElementById('menuLayer').classList.add('on')"); pg.wait_for_timeout(300)
+        check("the menu has 'Draft from tags'", pg.locator("#draftTagsItem").count() == 1)
+        pg.locator("#draftTagsItem").click(); pg.wait_for_timeout(600)
+        check("…which opens Write at the tag box", pg.locator("#aspIn").count() == 1
+              and pg.evaluate("document.activeElement && document.activeElement.id") == "aspIn")
         check("Write offers 'Or write from tags'", pg.locator(".asp").count() == 1 and pg.locator("#aspIn").is_visible())
         check("…starting from your most used tags", pg.locator("[data-asp-add]").count() >= 3)
         check("…and nothing to draft until a tag is picked", pg.locator("#aspGo").is_disabled())

@@ -3,10 +3,16 @@ import re
 
 import mediastore as _ms
 
+from .changes import for_note as _changes_for
 from .core import _ISO_TS, get_db
 
 
 # ── Note helpers ─────────────────────────────────────────────────────────────
+def spaced_tags(db) -> list:
+    """Tags in use that have a space in them, so "#nagaram hc" is read whole (words.hashtags)."""
+    return [r[0] for r in db.execute("SELECT DISTINCT tag FROM tags WHERE tag LIKE '% %'")]
+
+
 def _note_row(row) -> dict:
     """Assemble a full note object from the DB (note + enrichment + tags + actions)."""
     db = get_db()
@@ -103,6 +109,7 @@ def _note_row(row) -> dict:
                          "title": _rel_label(r),
                          "updated": r["rel_updated"],
                          "score": round(r["score"], 3)} for r in rels],
+        "changes":     _changes_for(db, nid),
         "enrichment":  dict(enr) if enr else None,
         "user_title":  (row["user_title"] if "user_title" in row.keys() else "") or "",
     }

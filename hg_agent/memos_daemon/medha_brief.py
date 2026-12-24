@@ -426,6 +426,11 @@ def reminder_candidates(db, now, app_base="", back=7, ahead=14):
             "ORDER BY x.rowid DESC LIMIT 20"):
         if r["id"] in billrem:
             continue
+        # Same shape test as found tasks: a name or a title the model saved as a
+        # reminder with no date ("Thomas Blackwell DOB") is not something to do.
+        # Reminders you set yourself are always kept.
+        if r["source"] != "user" and not looks_like_task(r["title"]):
+            continue
         url = app_url(app_base, r["note_id"])
         hint = _clip(r["datetime_hint"], 60)
         rtitle = _clip(r["title"], MAX_TITLE) or "Reminder"
@@ -523,12 +528,19 @@ def followup_candidates(db, app_base=""):
         # A "Stalled:" prefix used to say that, and it leaked into headlines
         # ("Tpplay and Stalled: Review your records.").
         title = _clip(r["text"] or "", MAX_TITLE)
-        # The task's own start, so the mark says how long it has waited.
-        since = None
+        # The task's own start, so the mark says how long it has waited, and the task's ids, so the review gate
+        # treats a follow-up exactly like the task it follows up. A follow-up used to arrive as a commitment
+        # (committed is the default), so a task the model guessed and you never accepted -- "Review your records
+        # and avail the scheme", "Check with the Vi service representative" -- went to To review for a week and
+        # then onto the widget as a nudge. Now it reaches the widget only if you accepted the task, and "Not a
+        # task" or "Done" on the task takes its follow-up away too.
+        since, act_keys = None, []
         try:
             got = db.execute("SELECT MIN(created_at) FROM action_items WHERE note_id=? AND text=?",
                              (r["note_id"], r["text"])).fetchone()
             since = _iso_ms(got[0]) if got else None
+            act_keys = [f"act-{x[0]}" for x in db.execute(
+                "SELECT id FROM action_items WHERE note_id=? AND text=?", (r["note_id"], r["text"]))]
         except Exception:
             pass
         reason = (r["reason"] or "").strip()
@@ -541,7 +553,9 @@ def followup_candidates(db, app_base=""):
         text = f"Start with: {step}" if step else " · ".join(x for x in (reason, ctx) if x)
         out.append({"key": f"fu-{r['id']}", "kind": "nudge", "title": title,
                     "text": _clip(text, MAX_TEXT), "since": since,
-                    "link": url, "note_url": url, "note_id": r["note_id"], "score": 300, "days": 0})
+                    "link": url, "note_url": url, "note_id": r["note_id"], "score": 300, "days": 0,
+                    # Found by the model, like the task: To review until you accept the task (or this nudge).
+                    "inferred": True, "accept_keys": act_keys})
     return out
 
 
@@ -726,6 +740,63 @@ def _obligation(c):
     if link and len(link) <= MAX_LINK and not re.search(r"\s", link):
         o["links"] = [link]
     return o
+
+
+def origin(db, c, dec=None):
+    """Where a candidate came from and who decided it, in one line, for `brief-check`.
+
+    The question it answers is "why is this on my brief?": read by rules from a message, set by you, or found by
+    the model in a note -- and if found, which note, where that note came from, and whether you accepted it."""
+    dec = dec or {}
+    key = str(c.get("key") or "")
+    try:
+        def note_from(nid):
+            if not nid:
+                return ""
+            title = _note_title(db, nid, (db.execute("SELECT body FROM notes WHERE id=?", (nid,)).fetchone() or [""])[0])
+            cap = None
+            try:
+                cap = db.execute("SELECT source, origin, meta FROM saved_captures WHERE note_id=? "
+                                 "ORDER BY created_at LIMIT 1", (nid,)).fetchone()
+            except Exception:
+                pass
+            where = ""
+            if cap:
+                meta = {}
+                try:
+                    meta = json.loads(cap["meta"] or "{}")
+                except ValueError:
+                    pass
+                if cap["source"] == "sms":
+                    who, cls = meta.get("sender") or "", meta.get("class") or ""
+                    where = " (saved from a text message" + (f" from {who}" if who else "") + (f", read as {cls}" if cls else "") + ")"
+                else:
+                    where = f" (saved from {cap['origin'] or 'a notification'})"
+            return f"note \u201c{_clip(title, 50)}\u201d{where}"
+
+        def answered(keys):
+            for k in keys:
+                if k in dec:
+                    return {"accept": "you accepted it", "snooze": "you snoozed it"}.get(dec[k][0], f"you marked it {dec[k][0]}")
+            return "not accepted yet"
+
+        if key.startswith("bill-"):
+            r = db.execute("SELECT sender FROM sms_bills WHERE id=?", (key[5:],)).fetchone()
+            return "a bill read by rules from a text message" + (f" from {r['sender']}" if r and r["sender"] else "")
+        if key.startswith("rem-"):
+            r = db.execute("SELECT source FROM reminders WHERE id=?", (key[4:],)).fetchone()
+            by = "you set it" if r and r["source"] == "user" else "the model found it"
+            return f"a reminder: {by}, in {note_from(c.get('note_id'))}"
+        if key.startswith("act-"):
+            return f"a task the model found in {note_from(c.get('note_id'))}; {answered([key])}"
+        if key.startswith("fu-"):
+            return (f"a follow-up on a task the model found in {note_from(c.get('note_id'))}; "
+                    f"{answered([key] + list(c.get('accept_keys') or []))}")
+        if key.startswith("cap-"):
+            return "relayed from a notification you saved"
+    except Exception as e:      # an audit line must never break the audit
+        return f"(couldn't trace: {e})"
+    return "other"
 
 
 def sig(c):

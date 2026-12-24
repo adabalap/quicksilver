@@ -69,7 +69,7 @@ function renderHomeStrips(){
       <button class="hs-link" data-hs="open" data-id="${esc((a.stalled_ids||[])[0]||"")}">Review</button></div></div>`;
   // 1b ─ bills due soon (silent when nothing is due within a week, and hideable for the day)
   const bl = h.bills;
-  if (bl && (bl.items||[]).length && lsGet("hg_bills_hide") !== new Date().toISOString().slice(0,10)){
+  if (bl && (bl.items||[]).length && lsGet("hg_bills_hide") !== localDay()){
     out += `<div class="hs hs-bills"><button class="hs-x" data-hs="bills-hide" aria-label="Hide for today">✕</button><div class="hs-t">🧾 Bills due</div>${bl.items.map(b=>`<div class="hs-bill${b.overdue?" late":""}">
       <button class="hs-bl-m" data-hs="bill-open" data-id="${b.id}"><b>${esc(b.merchant)}</b><span>${esc(inrFmt(b.amount))} · ${esc(dueWords(b))}</span></button>
       <button class="hs-link" data-hs="bill-open" data-id="${b.id}" aria-label="Open">Details ›</button></div>`).join("")}
@@ -105,7 +105,7 @@ function renderHomeStrips(){
 }
 async function homeAction(btn){
   const act = btn.dataset.hs;
-  if (act==="bills-hide"){ lsSet("hg_bills_hide", new Date().toISOString().slice(0,10)); renderHomeStrips(); toast("Hidden for today","ok"); return; }
+  if (act==="bills-hide"){ lsSet("hg_bills_hide", localDay()); renderHomeStrips(); toast("Hidden for today","ok"); return; }
   if (act==="bills-all"){ closeOverlays(); openBillsList(); return; }
   if (act==="bill-open"){ openBill(btn.dataset.id); return; }
   if (act==="open"){ if (btn.dataset.id) await openDetail(btn.dataset.id); return; }
@@ -141,7 +141,7 @@ function dueWords(b){
 }
 function billNotices(){
   const items = ((S.home||{}).bills||{}).items || [];
-  const day = new Date().toISOString().slice(0,10);
+  const day = localDay();
   items.filter(b=>b.days >= 0 && b.days <= 2).forEach(b=>{
     const k = `hg_bn_${b.id}_${day}`;
     if (lsGet(k)) return;
@@ -283,7 +283,7 @@ async function billAct(btn){
 async function openBillsList(){
   let d; try { d = await api("/bills?all=1"); } catch(e){ toast("Couldn't load bills","err"); return; }
   const bs = d.bills || [];
-  const due = new Date(Date.now()+7*864e5).toISOString().slice(0,10);
+  const due = localDay(new Date(Date.now()+7*864e5));
   $("billTitle").textContent = "Bills";
   $("billBody").innerHTML = `<form class="bill-add" id="billAddForm" autocomplete="off">
       <div class="bill-add-t">Add a bill</div>
