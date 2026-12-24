@@ -84,7 +84,7 @@ async function loadHistory(){
     const revs = (await api("/notes/"+S.cur.id+"/revisions")).revisions;
     w.innerHTML = revs.length ? revs.map(r=>`
       <div class="rev"><div class="rev-h" data-rid="${esc(r.id)}">
-        <span class="rev-k" style="background:${r.kind==="pre_adopt"?"rgba(108,92,231,.1)":"#fdf1e3"};
+        <span class="rev-k" style="background:${r.kind==="pre_adopt"?"color-mix(in srgb,var(--violet) 10%,transparent)":"#fdf1e3"};
           color:${r.kind==="pre_adopt"?"var(--violet)":"#b06d24"}">${r.kind==="pre_adopt"?"before AI rewrite":"before your edit"}</span>
         <span style="font-family:var(--fm);font-size:12px;color:var(--mut);flex:1">${new Date(r.created_at).toLocaleString("en-IN")}</span>
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--mut)" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></div>

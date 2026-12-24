@@ -62,8 +62,8 @@ with sync_playwright() as pw:
 
     print("\n▸ In Settings")
     pg.evaluate("openSettings ? openSettings() : null"); pg.wait_for_timeout(700)
-    check("Appearance has 'Note text: Phone font · Serif'", pg.locator("#noteFontOpts button").count() == 2
-          and pg.locator("#noteFontOpts button.on").inner_text() == "Phone font")
+    check("Appearance offers four note fonts, the phone's chosen", pg.locator("#noteFontOpts button").count() == 4
+          and pg.locator("#noteFontOpts button.on span").inner_text() == "Phone")
     b.close()
 
 print(f"\n{P}/{P+F} passed" + ("  all green ✨" if not F else ""))

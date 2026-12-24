@@ -97,6 +97,7 @@ async function askQuestion(question, follow, scope, opts){
 function srchGrow(){ const t=$("srchIn"), cap = matchMedia("(min-width:900px)").matches ? 42 : 104;   // desktop: never taller than the 62px header
   t.style.height="auto"; t.style.height=Math.min(t.scrollHeight, cap)+"px"; }
 function srchSync(){
+  document.body.classList.toggle("asking", !!S.askMode);
   const open = $("srchWrap").classList.contains("on");
   document.querySelector(".hdr").classList.toggle("searching", open);
   $("srchModes").classList.toggle("on", open);
@@ -128,8 +129,25 @@ function setAskMode(on){
 const ASK_EXAMPLES = {
   notes: ["When is my next appointment?", "What did I note about travel plans?", "Summarise my notes from last week"],
   chat:  ["Explain how DNF differs from RPM", "Give me 5 ideas for a weekend project", "Help me word a polite reminder email"],
-  write: ["Write a blog post from my notes on Fedora", "Build a white paper from my notes about cloud costs", "Draft a one-page summary of my travel notes"]
+  write: ["Write a one-page summary of my notes from this month", "Draft a blog post from my notes on ", "Write a guide from my notes on "]
 };
+/* Examples name the person's own subjects (their most used tags), not somebody else's:
+   the screen suggested "cloud costs" and "travel" to people with neither. */
+S.topTags = S.topTags || [];
+async function loadTopTags(){
+  try { S.tagList = ((await api("/tags")).tags || []); } catch(e){ S.tagList = S.tagList || []; }
+  S.topTags = S.tagList.filter(t=>t.count >= 3).map(t=>t.tag);
+  return S.topTags;
+}
+function askExamples(kind){
+  const tt = S.topTags, ex = ASK_EXAMPLES[kind].slice();
+  if (kind === "write"){
+    if (tt.length < 2) return [ex[0]];
+    return [ex[1] + tt[0], ex[2] + tt[1], ex[0]];
+  }
+  if (kind === "notes" && tt.length) ex[1] = "What did I note about " + tt[0] + "?";
+  return ex;
+}
 const ASK_KIND_INFO = {
   notes: {ph:"Ask anything about your notes…", h:"Ask your notes", p:"Answers come from your own notes, on this phone, with the sources shown."},
   chat:  {ph:"Ask the model anything…", h:"Chat with the model", p:"A plain prompt to the on-device model. Your notes are not used."},
@@ -153,9 +171,13 @@ function showAskHint(){
   const ki = ASK_KIND_INFO[S.askKind];
   p.innerHTML = `${askKindsHtml()}<div class="ask-empty"><h4>${ki.h}</h4>
     <p>${ki.p}</p>
-    <div class="eg">${ASK_EXAMPLES[S.askKind].map(q=>`<button type="button" data-eg="${esc(q)}">${esc(q)}</button>`).join("")}</div>
+    <div class="eg">${askExamples(S.askKind).map(q=>`<button type="button" data-eg="${esc(q)}">${esc(q)}</button>`).join("")}</div>
     ${S.askKind==="write" ? scopePickHtml() : ""}</div>`;
   if (S.askKind==="write") scopePreview();
+  if (!S.tagList && NET.online) loadTopTags().then(()=>{      // first time: the examples follow in a moment
+    const eg = p.querySelector(".ask-empty .eg");
+    if (eg && !(S.askThread && S.askThread.length)) eg.innerHTML = askExamples(S.askKind).map(q=>`<button type="button" data-eg="${esc(q)}">${esc(q)}</button>`).join("");
+  });
 }
 
 /* Write from tags: pick notes by tag rather than by search. A term matches every
@@ -172,7 +194,7 @@ function scopePickHtml(){
   return `<section class="asp" aria-label="Write from tags">
     <h5>Or write from tags</h5>
     <label class="asp-in"><span>#</span><input id="aspIn" type="text" inputmode="text" autocomplete="off"
-      placeholder="work, gcc, citizens" value="${esc(sc.tags.join(", "))}" aria-label="Tags to write from"/></label>
+      placeholder="${esc(S.topTags.slice(0,2).join(", ") || "work, home")}" value="${esc(sc.tags.join(", "))}" aria-label="Tags to write from"/></label>
     <div class="asp-mode" role="radiogroup" aria-label="Which notes">
       <button type="button" role="radio" data-asp-match="any" aria-checked="${sc.match!=="all"}" class="${sc.match!=="all"?"on":""}">Any of these</button>
       <button type="button" role="radio" data-asp-match="all" aria-checked="${sc.match==="all"}" class="${sc.match==="all"?"on":""}">All of these</button>
@@ -180,6 +202,17 @@ function scopePickHtml(){
     <div class="asp-prev" id="aspPrev" aria-live="polite"></div>
     <button type="button" class="asp-go" id="aspGo" disabled>Draft a note</button>
   </section>`;
+}
+/* "nagaram hc, work" → ["nagaram hc", "work"]. A tag can have spaces in it, so a space only
+   separates when the words together are not (the start of) one of the person's tags. */
+function scopeTerms(text){
+  const known = (S.tagList||[]).map(t=>t.tag.toLowerCase()), out = [];
+  (text||"").split(/[,#\n]+/).forEach(part=>{
+    const p = part.replace(/\s+/g," ").trim().toLowerCase(); if (!p) return;
+    if (!p.includes(" ") || known.some(k=>k.includes(p))) out.push(p);
+    else out.push(...p.split(" "));
+  });
+  return [...new Set(out)].slice(0, 8);
 }
 let _aspT = 0, _aspSeq = 0;
 async function scopePreview(){
@@ -189,7 +222,7 @@ async function scopePreview(){
   if (!sc.tags.length){
     // Nothing typed yet: offer the most used tags to start from.
     try {
-      const top = ((await api("/tags")).tags || []).slice(0, 10);
+      await loadTopTags(); const top = (S.tagList || []).slice(0, 10);
       if (seq !== _aspSeq) return;
       prev.innerHTML = top.length ? `<div class="asp-tags">${top.map(t=>
         `<button type="button" data-asp-add="${esc(t.tag)}">#${esc(t.tag)} <span>${t.count}</span></button>`).join("")}</div>` : "";
@@ -214,7 +247,7 @@ async function scopePreview(){
 }
 document.addEventListener("input", e=>{
   if (e.target.id !== "aspIn") return;
-  S.askScope.tags = e.target.value.split(/[,\s]+/).map(t=>t.replace(/^#/,"").trim().toLowerCase()).filter(Boolean).slice(0, 8);
+  S.askScope.tags = scopeTerms(e.target.value);
   clearTimeout(_aspT); _aspT = setTimeout(scopePreview, 250);
 });
 document.addEventListener("click", e=>{
@@ -225,7 +258,8 @@ document.addEventListener("click", e=>{
   const a = e.target.closest("[data-asp-add]");
   if (a){ const t = a.dataset.aspAdd; if (!S.askScope.tags.includes(t)) S.askScope.tags.push(t);
     $("aspIn").value = S.askScope.tags.join(", "); scopePreview(); return; }
-  // The menu's "Draft from tags": straight to Write, at the tag box.
+  if (e.target.closest("#askItem")){ closeMenu(); closeOverlays(); switchView("vNotes"); setAskKind("notes"); setAskMode(true); return; }
+  // The menu's "Write from tags": straight to Write, at the tag box.
   if (e.target.closest("#draftTagsItem")){
     closeMenu(); setAskMode(true); setAskKind("write"); showAskHint();
     setTimeout(()=>{ const i = $("aspIn"); if (i){ i.scrollIntoView({block:"center"}); i.focus(); } }, 60);
@@ -308,6 +342,7 @@ function askNotesHtml(a, t, full, head){
     return `<button type="button" class="ask-note" data-id="${esc(n.id)}">
       <span class="an-top"><span class="an-t">${esc(n.title||"Untitled")}</span>${lv ? `<span class="${lv[0]}" title="${lv[2]}">${lv[1]}</span>` : ""}</span>
       ${full && n.snippet ? `<span class="an-sn">${askHl(n.snippet, n.terms)}</span>` : ""}${open}
+      ${n.changed ? `<span class="an-late">Changed on ${esc(askDate(n.changed.at))}: ${esc(n.changed.after)}</span>` : ""}
       <span class="an-d">${esc(askDate(n.date))}</span></button>`;
   }).join("");
   const more = ns.length > cap ? `<button class="ask-more" data-t="${t}" data-act="more-notes">${ns.length-cap} more note${ns.length-cap>1?"s":""}</button>` : "";
@@ -476,7 +511,7 @@ async function loadStats(){
 }
 // Real version info (app release · build stamp · agent) for the drawer footer.
 // Cached so the drawer still shows something sensible offline.
-const API_NEED = 10;    // keep in step with API_LEVEL (server/system.py); api_level_test asserts it
+const API_NEED = 11;    // keep in step with API_LEVEL (server/system.py); api_level_test asserts it
 async function loadVersion(){
   let v = null;
   try { v = await api("/version"); lsSet("hg_version", JSON.stringify(v));
@@ -494,10 +529,10 @@ async function loadVersion(){
     } }
   catch(e){ try { v = JSON.parse(localStorage.getItem("hg_version")||"null"); } catch(_){} }
   if (!v) return;
-  const sub = $("verSub"), ft = $("verFoot");
-  if (sub) sub.textContent = "AI Note Agent · v" + v.app;
-  if (ft) ft.innerHTML = "పాదరసం v" + esc(v.app) + (v.build ? " · build " + esc(v.build) : "")
-                       + (v.agent ? "<br/>agent v" + esc(v.agent) : "<br/>agent offline")
-                       + (v.embed_model ? " · " + esc(v.embed_model.split("/").pop()) : "");
+  // One line: the version, and the agent's only when the two differ (an update half done).
+  // Build stamp, models and backup commands are in System health.
+  const ft = $("verFoot");
+  if (ft) ft.textContent = "Version " + v.app + (v.agent && v.agent !== v.app ? ` (agent ${v.agent})` : "")
+                         + " · backed up daily";
 }
 async function refreshAll(){ await Promise.all([loadNotes(), loadStats(), loadHome()]); }

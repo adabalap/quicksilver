@@ -8,7 +8,7 @@
 .feed{padding:12px}
 .chiprow{padding:0 2px 10px}
 .chip{font-family:var(--fm);font-size:12px;font-weight:700;color:var(--violet);
-  background:rgba(108,92,231,.08);border:1px solid rgba(108,92,231,.22);
+  background:color-mix(in srgb,var(--violet) 8%,transparent);border:1px solid color-mix(in srgb,var(--violet) 22%,transparent);
   padding:5px 13px;border-radius:16px}
 .consol{background:linear-gradient(160deg,#f3f0ff,#eef4ff);border:1px solid #e2ddf5;border-radius:16px;padding:16px;margin-top:16px}
 .consol-h{display:flex;align-items:center;gap:9px;font-family:var(--fd);font-weight:600;font-size:15px;margin-bottom:8px}
@@ -19,7 +19,7 @@
 .consol-no{background:rgba(0,0,0,.04);color:var(--ink2);border:none;border-radius:11px;padding:11px 16px;font-family:var(--fm);font-size:12.5px;min-height:44px}
 .consol-yes:active,.consol-no:active{transform:scale(.97)}
 /* Task follow-through card (dashboard) */
-.fu{background:var(--prism-soft,#f3f0fc);border:1px solid var(--line);border-radius:16px;padding:14px 14px 8px;margin:14px 0 4px}
+.fu{background:var(--prism-soft);border:1px solid var(--line);border-radius:16px;padding:14px 14px 8px;margin:14px 0 4px}
 .fu-h{display:flex;align-items:center;gap:8px;font-family:var(--fd);font-weight:600;font-size:15px;color:var(--ink);margin-bottom:2px}
 .fu-n{margin-left:auto;font-family:var(--fm);font-size:12px;color:var(--mut);font-weight:600}
 .fu-i{padding:12px 0 10px;border-top:1px solid var(--line)}
@@ -236,12 +236,12 @@ mark.hl-b{background:rgba(56,189,248,.42);box-shadow:inset 0 -2px 0 rgba(2,132,1
 
 .empty{display:flex;flex-direction:column;align-items:center;padding:64px 28px;
   text-align:center;gap:12px}
-.empty-i{width:72px;height:72px;border-radius:24px;background:#f5f5f9;
+.empty-i{width:72px;height:72px;border-radius:24px;background:var(--soft);
   display:flex;align-items:center;justify-content:center;font-size:30px}
 .empty-t{font-size:19px;font-weight:700}
 .empty-b{font-size:14px;color:var(--ink2);line-height:1.6;max-width:260px}
 .sk{break-inside:avoid;margin-bottom:10px;height:110px;border-radius:16px;
-  background:#f5f5f9;position:relative;overflow:hidden}
+  background:var(--soft);position:relative;overflow:hidden}
 .sk::after{content:'';position:absolute;inset:0;transform:translateX(-100%);
   background:linear-gradient(90deg,transparent,rgba(255,255,255,.7),transparent);
   animation:shm 1.2s infinite}

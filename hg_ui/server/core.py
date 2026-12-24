@@ -253,3 +253,21 @@ def _settings_put(db, key, value):
     db.execute("INSERT INTO settings (key, value) VALUES (?,?) ON CONFLICT(key) "
                "DO UPDATE SET value=excluded.value, "
                "updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')", (key, json.dumps(value)))
+
+
+def inr(v) -> str:
+    """₹ with Indian digit grouping (₹9,06,227.70), paise only when there are any."""
+    v = round(float(v or 0), 2)
+    sign, v = ("-" if v < 0 else ""), abs(v)
+    whole, paise = int(v), round((v - int(v)) * 100)
+    if paise == 100:
+        whole, paise = whole + 1, 0
+    s = str(whole)
+    if len(s) > 3:
+        head, tail = s[:-3], s[-3:]
+        parts = []
+        while head:
+            parts.insert(0, head[-2:])
+            head = head[:-2]
+        s = ",".join(parts + [tail])
+    return f"{sign}₹{s}" + (f".{paise:02d}" if paise else "")

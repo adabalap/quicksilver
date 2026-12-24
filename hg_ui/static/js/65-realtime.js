@@ -107,6 +107,7 @@ function connectSSE(){
   es.addEventListener("note_updated", refreshSoon);
   es.addEventListener("note_deleted", refreshSoon);
   es.addEventListener("bills_changed", ()=>{ pulseSoon(); loadHome(true); billsStatusSoon(); });
+  es.addEventListener("changes_changed", ()=>{ pulseSoon(); });
   es.addEventListener("followups_changed", ()=>{ pulseSoon(); loadStats(); });
   es.addEventListener("action_updated", ()=>{ loadActions(); loadStats(); pulseSoon(); });
   ["note_created","note_updated","note_deleted","jobs_changed","relationships_updated"].forEach(ev=>es.addEventListener(ev, pulseSoon));

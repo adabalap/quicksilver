@@ -87,7 +87,7 @@
 .aitem,.fu-i{touch-action:pan-y;position:relative;background:var(--bg)}
 .fu .fu-i{background:transparent}
 .aitem.sw-row,.fu-i.sw-row{z-index:1;background:var(--bg)}
-.fu-i.sw-row{background:var(--prism-soft,#f3f0fc)}
+.fu-i.sw-row{background:var(--prism-soft)}
 .sw-snap{transition:transform .2s cubic-bezier(.2,.8,.3,1),opacity .18s}
 .sw-under{position:absolute;left:0;right:0;display:flex;align-items:center;padding:0 var(--s-4);border-radius:12px;font-family:var(--fm);font-size:var(--t-sm);font-weight:700;color:#fff;z-index:0}
 .sw-under span{display:inline-flex;align-items:center;gap:var(--s-2)}
@@ -163,7 +163,7 @@
 .consol-yes,#briefGen{display:inline-flex;align-items:center;gap:6px;min-height:44px}
 
 /* ── Your week ── */
-.wk-hero{border-radius:18px;padding:var(--s-4) var(--s-4) var(--s-4);background:var(--prism-soft,#f3f0fc);border:1px solid var(--line)}
+.wk-hero{border-radius:18px;padding:var(--s-4) var(--s-4) var(--s-4);background:var(--prism-soft);border:1px solid var(--line)}
 :root[data-theme="dark"] .wk-hero{background:color-mix(in srgb,var(--violet) 10%,var(--card))}
 @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]):not([data-theme="dark"]) .wk-hero{background:color-mix(in srgb,var(--violet) 10%,var(--card))} }
 .wk-eye{display:flex;align-items:center;gap:6px;font-family:var(--fm);font-size:var(--t-xs);font-weight:700;color:var(--violet)}

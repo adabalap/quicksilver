@@ -98,7 +98,7 @@ try:
         badge = "(()=>{const e=document.getElementById('bFu'); return e.style.display === 'none' ? '' : e.textContent})()"
         check(pg.evaluate(badge) == "2", "the drawer badge counts decisions waiting")
         pg.evaluate("openPulse()"); pg.wait_for_function("document.querySelectorAll('.fu .fu-i').length === 2", timeout=8000)
-        check(pg.locator(".fu-h").inner_text().startswith("Needs a decision"), "the decision card shows on the dashboard")
+        check(pg.locator("#fuSlot .db-h").inner_text().startswith("Needs a decision"), "the decision card shows on the dashboard")
         check(pg.locator(".fu-go").first.inner_text().startswith("Move to"), "the proposed move is the main button")
         check("Start with" in pg.locator(".fu-step").inner_text() and "passport folder" in pg.locator(".fu-step").inner_text(), "a drafted first step is shown")
         check(pg.locator(".fu-go").nth(1).inner_text().startswith("Plan it for"), "a first-step proposal offers to plan it")

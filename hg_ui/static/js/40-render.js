@@ -104,8 +104,13 @@ function _cardHtml(n, ci, _firstPaint){
 function renderStats(){
   const s = S.stats;
   $("mN").textContent = s.total_notes ?? "–";
-  $("mA").textContent = s.approved ?? "–";
-  $("mP").textContent = s.pending ?? "–";
+  // These two are shown only while there is something in them: notes organise themselves
+  // now, so both were rows (and boxes) that nearly always said 0.
+  const raw = s.raw || 0, pend = s.pending || 0;
+  $("mP").textContent = pend; $("miPend").hidden = !pend;
+  $("mRaw").textContent = raw; $("miRaw").hidden = !raw;
+  $("menuSub").classList.toggle("on", !!s.agent_alive);
+  $("verSub").textContent = s.agent_alive ? "Agent on" : "Agent off";
   const set = (id,v)=>{ $(id).textContent = v>9?"9+":v; $(id).style.display = v?"block":"none"; };
   // Badges ask for attention, so they count what needs you now: tasks waiting
   // on a decision, and reminders due today or already past. Totals (every

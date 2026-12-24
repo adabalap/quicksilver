@@ -43,8 +43,8 @@
 .ask-sugg button:active{transform:scale(.96)}
 .ask-follow{display:flex;gap:8px;align-items:center;
   background:var(--card);border:1px solid var(--line);border-radius:100px;padding:5px 5px 5px 6px;
-  box-shadow:0 6px 24px rgba(108,92,231,.14)}
-.ask-follow:focus-within{border-color:var(--violet);box-shadow:0 6px 26px rgba(108,92,231,.26)}
+  box-shadow:0 6px 24px color-mix(in srgb,var(--violet) 14%,transparent)}
+.ask-follow:focus-within{border-color:var(--violet);box-shadow:0 6px 26px color-mix(in srgb,var(--violet) 26%,transparent)}
 .ask-follow .af-ic{flex-shrink:0;width:30px;text-align:center;color:var(--violet);font-size:15px}
 body.ask-docked .fab{display:none}
 @media (min-width:900px){.ask-dock{left:var(--rail,0px)}}

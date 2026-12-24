@@ -50,12 +50,44 @@ const PASTELS_OCEAN_DARK = ["#132025","#111e23","#132227","#0f1c21","#152226","#
 // ── Cartoon (pop) and Material 3 (tonal container) palettes.
 const PASTELS_POP = ["#FFD3DF","#FFE59A","#BFEFD0","#BEE0FF","#DCCBFF","#FFD2AE","#B4EDEA","#F7C8EE"];
 const PASTELS_POP_DARK = ["#5a2c3e","#5a4a1c","#1d4a35","#1d3e5e","#40306a","#5a3a1c","#194848","#522c50"];
+// Palm leaf: the browns of a తాళపత్రం, a manuscript written on dried palm leaves.
+const PASTELS_LEAF = ["#EBD9AE","#E6CF9C","#EEDFBC","#E3C98F","#E9D4A6","#F0E2C2","#E5CC98","#EAD6A9"];
+const PASTELS_LEAF_DARK = ["#3B301C","#42341C","#352C1D","#483A20","#3E3220","#322A1D","#443720","#39301F"];
+// Index card: white card, one strip of colour. These are the strips.
+const INKS_INDEX = ["#7950F2","#228BE6","#12B886","#F76707","#E64980","#F59F00","#15AABF","#868E96"];
 const PASTELS_M3 = ["#E8DEF8","#D3E3FD","#C4EED0","#FFDCC2","#FFD9E3","#F6E5A3","#CDEBE4","#E1E2EC"];
 const PASTELS_M3_DARK = ["#332D41","#1F3350","#1E3A2A","#4A3220","#4A2B36","#43391A","#193B35","#2E3038"];
 
 // Theme registry — each maps to a light/dark PALETTE pair and describes itself
 // for the settings UI. Adding a new theme later is just adding an entry here.
+/* App colour: [primary, primary in dark, top bar, top bar in dark, gradient]. css/schemes.css
+   holds the same values for the page; here they colour the system bar, the settings
+   swatches and the "Match the app" cards (theme_test.py keeps the two in step). */
+const SCHEMES = {
+  mercury:  ["Mercury",  "#6C5CE7","#A99CFF","#6C5CE7","#2D2766","#00A6C4"],
+  indigo:   ["Indigo",   "#3B5BDB","#91A7FF","#3B5BDB","#22306E","#1098AD"],
+  peacock:  ["Peacock",  "#0B7285","#66D9E8","#0B7285","#0B3F4A","#2B8A3E"],
+  banyan:   ["Banyan",   "#2B7A3F","#8CE99A","#2B7A3F","#1D4A29","#7A8F00"],
+  turmeric: ["Turmeric", "#965A00","#FFC078","#965A00","#573500","#D9480F"],
+  hibiscus: ["Hibiscus", "#C2255C","#FAA2C1","#C2255C","#6B1436","#E8590C"],
+  jamun:    ["Jamun",    "#862E9C","#E599F7","#862E9C","#4A1A57","#D6336C"],
+  graphite: ["Graphite", "#495057","#CED4DA","#343A40","#23272B","#868E96"],
+};
+function getScheme(){ try { const v = localStorage.getItem("hg_scheme"); return SCHEMES[v] ? v : "mercury"; } catch(e){ return "mercury"; } }
+function getBlack(){ try { return localStorage.getItem("hg_black") === "1"; } catch(e){ return false; } }
+function getNoteSize(){ try { const v = localStorage.getItem("hg_note_size"); return ["s","l","xl"].includes(v) ? v : "m"; } catch(e){ return "m"; } }
+// Eight papers from the app's own two colours, so the feed belongs to the scheme.
+function _tonal(dark){
+  const c = SCHEMES[getScheme()], a = c[1], b = c[5], mid = _mixHex(a, b, .5);
+  return dark ? [_mixHex(a,"#17171B",.70),_mixHex(b,"#17171B",.74),_mixHex(mid,"#17171B",.78),_mixHex(a,"#17171B",.80),
+                 _mixHex(b,"#17171B",.66),_mixHex(mid,"#17171B",.70),_mixHex(a,"#17171B",.75),_mixHex(b,"#17171B",.80)]
+              : [_mixHex(a,"#FFFFFF",.80),_mixHex(b,"#FFFFFF",.80),_mixHex(mid,"#FFFFFF",.84),_mixHex(a,"#FFFFFF",.88),
+                 _mixHex(b,"#FFFFFF",.87),_mixHex(mid,"#FFFFFF",.78),_mixHex(a,"#FFFFFF",.84),_mixHex(b,"#FFFFFF",.90)];
+}
 const NOTE_THEMES = {
+  tonal:    { label:"Match app", d:"Soft tints of your app colour, so the whole screen is one palette.",
+              get light(){ return _tonal(false); }, get dark(){ return _tonal(true); },
+              swatch:isDark=>_tonal(isDark)[0] },
   colorful: { label:"Colorful", d:"Each note keeps its own pastel colour — the default feed.",
               light:PASTELS,      dark:PASTELS_DARK,
               swatch:isDark=>isDark?PASTELS_DARK[4]:PASTELS[4] },
@@ -86,6 +118,12 @@ const NOTE_THEMES = {
   material: { label:"Material", d:"Material 3 tonal surfaces: flat, soft and calm, with large rounded cards.",
               light:PASTELS_M3, dark:PASTELS_M3_DARK,
               swatch:isDark=>isDark?PASTELS_M3_DARK[0]:PASTELS_M3[0] },
+  leaf:     { label:"Palm leaf", d:"Ruled palm-leaf manuscript, a hole for the binding cord in every leaf.",
+              light:PASTELS_LEAF, dark:PASTELS_LEAF_DARK,
+              swatch:isDark=>isDark?PASTELS_LEAF_DARK[0]:PASTELS_LEAF[0] },
+  index:    { label:"Index card", d:"White cards with one strip of colour: the most room for the words.",
+              light:INKS_INDEX, dark:INKS_INDEX,
+              swatch:()=>INKS_INDEX[0] },
 };
 function _themeRegistry(){ return NOTE_THEMES; }
 // Connection mode: "remote" (default — relative paths, whatever the page's own
@@ -116,11 +154,30 @@ function getNoteTheme(){
   try { const v = localStorage.getItem("hg_note_theme"); return NOTE_THEMES[v] ? v : "colorful"; }
   catch(e){ return "colorful"; }
 }
-function _applyNtAttr(){ try { document.documentElement.dataset.nt = getNoteTheme(); document.documentElement.dataset.nf = getNoteFont(); } catch(e){} }
-/* Note text: the phone's own font ("system", default) or the book serif. */
-function getNoteFont(){ try { return localStorage.getItem("hg_note_font") === "serif" ? "serif" : "system"; } catch(e){ return "system"; } }
+function _applyNtAttr(){ try {
+  const d = document.documentElement.dataset, z = getNoteSize();
+  d.nt = getNoteTheme(); d.nf = getNoteFont(); d.scheme = getScheme();
+  if (getBlack()) d.black = "1"; else delete d.black;
+  if (z === "m") delete d.ns; else d.ns = z;
+  const c = SCHEMES[getScheme()], dark = _isDark(), m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.setAttribute("content", dark ? (getBlack() ? "#000000" : c[4]) : c[3]);   // the phone's own bars follow
+} catch(e){} }
+/* Note text: the phone's own font ("system", default), Anek or Tiro (each drawn for Telugu
+   and English together), or Lora, a book serif. */
+const NOTE_FONTS = { system:["Phone","The font the rest of your phone uses."],
+  anek:["Anek","A clear modern face, drawn for Telugu and English together."],
+  tiro:["Tiro","A book face for literary Telugu, with matching English."],
+  serif:["Lora","A warm serif for long reading in English."] };
+function getNoteFont(){ try { const v = localStorage.getItem("hg_note_font"); return NOTE_FONTS[v] ? v : "system"; } catch(e){ return "system"; } }
+/* One look setting changed: store it, apply it, and redraw what was painted with the old one. */
+function setLook(key, v){
+  try { localStorage.setItem(key, v); } catch(e){}
+  _applyNtAttr();
+  try { if (key === "hg_scheme" && getNoteTheme() === "tonal" && typeof loadNotes === "function") loadNotes(); } catch(e){}
+  try { if (typeof renderSettings === "function" && $("setBody") && $("setSheet").classList.contains("on")) renderSettings(); } catch(e){}
+}
 function setNoteFont(v){
-  try { localStorage.setItem("hg_note_font", v === "serif" ? "serif" : "system"); } catch(e){}
+  try { localStorage.setItem("hg_note_font", NOTE_FONTS[v] ? v : "system"); } catch(e){}
   _applyNtAttr();
   try { if (typeof renderSettings === "function" && $("setBody")) renderSettings(); } catch(e){}
 }
@@ -309,6 +366,7 @@ function cardBg(note){
   const color = pastel(id, (note && typeof note === "object") ? note.color_idx : undefined);
   // Midnight in light mode is a set of deep jewel colours: give those cards light ink so the text stays readable.
   if (getNoteTheme() === "midnight" && !_isDark()) return `background:${color};color:#F4F0FF;--ink:#F4F0FF;--ink2:#D2CAEE;--mut:#B0A7D6`;
+  if (getNoteTheme() === "index") return `background:var(--card);--nt-ink:${color}`;
   if (getNoteTheme() !== "cartoon") return `background:${color}`;
   const dark = _isDark();
   // TWO inks from one paper colour, not one.

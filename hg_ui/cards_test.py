@@ -52,7 +52,7 @@ check(f"every font the stylesheet names is served ({len(files)} files)",
 fams = set(re.findall(r"font-family: '([^']+)'", css))
 base = open(os.path.join(here, "static", "css", "base.css")).read()
 check("…under the family names the app's styles use", {"Lora", "JetBrains Mono", "Noto Sans Telugu", "Noto Serif Telugu"} <= fams and "Plus Jakarta Sans" not in fams
-      and all(f"'{f}'" in base for f in fams), str(fams))
+      and all(f"'{f}'" in base + open(os.path.join(here, "static", "css", "schemes.css")).read() for f in fams), str(fams))
 check("Telugu is covered by its own files", "U+0C00" in css or "U+0C" in css)
 
 with sync_playwright() as pw:

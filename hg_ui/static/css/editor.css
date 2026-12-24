@@ -111,7 +111,7 @@ b.fmt-tx{font-weight:700}
   color:var(--mut);font-family:var(--fm);display:block;margin:12px 0 6px}
 .mitem{display:flex;align-items:center;gap:11px;padding:10px 9px;border-radius:12px;
   font-size:14px;font-weight:600;cursor:pointer}
-.mitem:active{background:#f5f5f9}
+.mitem:active{background:var(--soft)}
 .mitem svg{width:18px;height:18px;color:var(--mut)}
 .mitem .mbadge{margin-left:auto;background:var(--pink);color:#fff;font-size:11px;font-weight:700;border-radius:10px;padding:2px 7px;min-width:18px;text-align:center}
 .mdiv{height:1px;background:var(--line);margin:10px 18px}

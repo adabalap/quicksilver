@@ -37,7 +37,8 @@ AUDIT = r"""(() => {
     const txt = el.textContent.trim().slice(0, 24);
     if (/mono/i.test(s.fontFamily) && !code(el)) bad.mono.push(name + ' "' + txt + '"');
     if (s.textTransform === 'uppercase') bad.caps.push(name + ' "' + txt + '"');
-    if (+s.fontWeight > 700) bad.heavy.push(name + ' ' + s.fontWeight);
+    // The app's name is a drawn mark in its own cut (ExtraBold), not text.
+    if (+s.fontWeight > 700 && !el.closest('.wordmark,.menu-nm')) bad.heavy.push(name + ' ' + s.fontWeight);
     if (parseFloat(s.fontSize) < 11) bad.tiny.push(name + ' ' + s.fontSize + ' "' + txt + '"');
   }
   return bad;

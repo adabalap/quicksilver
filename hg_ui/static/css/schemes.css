@@ -1,0 +1,83 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   App colour (1.7.0). One choice recolours the whole app, not only the cards.
+
+   A scheme is five values: the primary in light and dark, the top bar in light and
+   dark, and the second colour of its gradient. Everything else (page, cards, lines,
+   tinted panels) is mixed from the primary here, so a Turmeric app has warm paper
+   and warm lines, not violet furniture with a brown button.
+
+   Text on the primary, and the primary as text on the page, keep 4.5:1 in every
+   scheme and mode (theme_test.py measures them all). Same values as SCHEMES in
+   js/00-util.js, which the test compares. Last in the cascade on purpose.
+   ═══════════════════════════════════════════════════════════════════════════ */
+:root{--p:#6C5CE7;--pd:#A99CFF;--h:#6C5CE7;--hd:#2D2766;--g:#00A6C4}
+html[data-scheme="indigo"]{--p:#3B5BDB;--pd:#91A7FF;--h:#3B5BDB;--hd:#22306E;--g:#1098AD}
+html[data-scheme="peacock"]{--p:#0B7285;--pd:#66D9E8;--h:#0B7285;--hd:#0B3F4A;--g:#2B8A3E}
+html[data-scheme="banyan"]{--p:#2B7A3F;--pd:#8CE99A;--h:#2B7A3F;--hd:#1D4A29;--g:#7A8F00}
+html[data-scheme="turmeric"]{--p:#965A00;--pd:#FFC078;--h:#965A00;--hd:#573500;--g:#D9480F}
+html[data-scheme="hibiscus"]{--p:#C2255C;--pd:#FAA2C1;--h:#C2255C;--hd:#6B1436;--g:#E8590C}
+html[data-scheme="jamun"]{--p:#862E9C;--pd:#E599F7;--h:#862E9C;--hd:#4A1A57;--g:#D6336C}
+html[data-scheme="graphite"]{--p:#495057;--pd:#CED4DA;--h:#343A40;--hd:#23272B;--g:#868E96}
+
+:root{
+  --violet:var(--p); --hdr:var(--h); --on-violet:#fff;
+  --prism:linear-gradient(140deg,var(--p) 20%,var(--g));
+  --bg:#fff; --card:#fff;
+  --soft:color-mix(in srgb,var(--p) 3.5%,#fff);
+  --prism-soft:color-mix(in srgb,var(--p) 8%,#fff);
+  --line:color-mix(in srgb,var(--p) 9%,#ECECEE);
+  --line2:color-mix(in srgb,var(--p) 15%,#D8D8DC);
+  --tint:color-mix(in srgb,var(--p) 12%,#fff);      /* chips, tonal buttons… */
+  --on-tint:color-mix(in srgb,var(--p) 82%,#000);   /* …and the text on them */
+}
+:root[data-theme="dark"]{
+  --violet:var(--pd); --hdr:var(--hd); --on-violet:#141318;
+  --prism:linear-gradient(140deg,color-mix(in srgb,var(--p) 80%,#fff) 20%,var(--g));
+  --bg:color-mix(in srgb,var(--pd) 4%,#111114);
+  --card:color-mix(in srgb,var(--pd) 7%,#17171B);
+  --soft:color-mix(in srgb,var(--pd) 9%,#1A1A1E);
+  --prism-soft:color-mix(in srgb,var(--pd) 11%,#18181C);
+  --line:color-mix(in srgb,var(--pd) 13%,#232327);
+  --line2:color-mix(in srgb,var(--pd) 20%,#2E2E34);
+  --tint:color-mix(in srgb,var(--pd) 18%,#1A1A1E); --on-tint:var(--pd);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]):not([data-theme="dark"]){
+    --violet:var(--pd); --hdr:var(--hd); --on-violet:#141318;
+    --prism:linear-gradient(140deg,color-mix(in srgb,var(--p) 80%,#fff) 20%,var(--g));
+    --bg:color-mix(in srgb,var(--pd) 4%,#111114);
+    --card:color-mix(in srgb,var(--pd) 7%,#17171B);
+    --soft:color-mix(in srgb,var(--pd) 9%,#1A1A1E);
+    --prism-soft:color-mix(in srgb,var(--pd) 11%,#18181C);
+    --line:color-mix(in srgb,var(--pd) 13%,#232327);
+    --line2:color-mix(in srgb,var(--pd) 20%,#2E2E34);
+    --tint:color-mix(in srgb,var(--pd) 18%,#1A1A1E); --on-tint:var(--pd);
+  }
+}
+/* Pure black, for OLED screens: pixels that are off use no power. Only in dark. */
+:root[data-black="1"][data-theme="dark"]{--bg:#000;--hdr:#000;--card:color-mix(in srgb,var(--pd) 5%,#0D0D0F);--soft:color-mix(in srgb,var(--pd) 6%,#101012)}
+@media (prefers-color-scheme:dark){
+  :root[data-black="1"]:not([data-theme="light"]):not([data-theme="dark"]){--bg:#000;--hdr:#000;--card:color-mix(in srgb,var(--pd) 5%,#0D0D0F);--soft:color-mix(in srgb,var(--pd) 6%,#101012)}
+}
+
+/* ── Note text: face and size ──────────────────────────────────────────────
+   Anek and Tiro were each drawn for Telugu and Latin together, so a line that
+   mixes the two sits on one baseline at one weight instead of borrowing Telugu
+   from a second font. */
+html[data-nf="anek"]{--fb:'Anek Telugu',var(--fs)}
+html[data-nf="tiro"]{--fb:'Tiro Telugu','Noto Serif Telugu',Georgia,serif}
+:root{--ns:1}
+html[data-ns="s"]{--ns:.92} html[data-ns="l"]{--ns:1.14} html[data-ns="xl"]{--ns:1.28}
+.ntext{font-size:calc(16px*var(--ns))}
+.ed-x{font-size:calc(16px*max(1,var(--ns)))}          /* never under 16px: the browser would zoom on focus */
+html[data-nf="serif"] .ntext{font-size:calc(15.5px*var(--ns))}
+html[data-nf="serif"] .ed-x{font-size:calc(16.5px*max(1,var(--ns)))}
+html[data-nf="anek"] .ntext,html[data-nf="anek"] .ed-x{line-height:1.6;letter-spacing:.002em}
+html[data-nf="tiro"] .ntext,html[data-nf="tiro"] .ed-x{font-size:calc(16.5px*max(.95,var(--ns)));line-height:1.7;letter-spacing:0}
+.card .c-body,.card .c-cl{font-size:calc(14px*var(--ns));line-height:1.45}
+html[data-nf]:not([data-nf="system"]) .card .c-body{font-family:var(--fb)}
+
+/* The name, set in its own cut: Anek Telugu ExtraBold, eight glyphs (2 KB). */
+@font-face{font-family:'Padarasam';src:url(/fonts/wordmark.woff2) format('woff2');font-weight:800;font-display:block;unicode-range:U+0C00-0C7F}
+.wordmark,.menu-nm{font-family:'Padarasam','Noto Sans Telugu',var(--fs);font-weight:800;letter-spacing:0}
+.wordmark{font-size:21px;line-height:1.5}

@@ -115,11 +115,15 @@ document.addEventListener("click", async e=>{
     try { await api("/followups/refresh",{method:"POST"}); toast("Checking your tasks — look at the dashboard in a minute","ok"); }
     catch(e){ toast("Couldn't start the check","err"); }
     return; }
-  if (t.closest("#consolYes")){
-    await api("/consolidation/accept",{method:"POST"}).catch(()=>{});
-    $("consolCard").innerHTML = `<div class="consol"><div class="consol-b">
-      ✨ Drafting your consolidated note — it'll appear in your feed shortly.</div></div>`;
-    return; }
+  if (t.closest("#consolYes")){ await consolWrite(t.closest("#consolYes").dataset.tag); return; }
+  const chgB = t.closest("[data-chg-act]");
+  if (chgB){ chgB.disabled = true; await chgAct(chgB.dataset.chgAct, +chgB.dataset.chgId); return; }
+  const upB = t.closest("[data-up-bill]");
+  if (upB){ openBill(upB.dataset.upBill); return; }
+  const lookB = t.closest("[data-look]");
+  if (lookB){ setLook(lookB.dataset.look, lookB.dataset.v); return; }
+  const brA = t.closest("[data-brief-ask]");
+  if (brA){ closeOverlays(); switchView("vNotes"); setAskKind("notes"); setAskMode(true); await askQuestion(brA.dataset.briefAsk); return; }
   if (t.closest("#consolNo")){
     await api("/consolidation/dismiss",{method:"POST"}).catch(()=>{});
     $("consolCard").innerHTML = ""; return; }
@@ -129,13 +133,14 @@ document.addEventListener("click", async e=>{
     // button (empty-brief state), show inline progress. Never overflow the icon.
     if (b){
       if (b.classList.contains("brief-refresh")){ b.classList.add("spinning"); b.disabled = true; }
-      else { b.textContent = "Composing…"; b.disabled = true; }
+      else { b.textContent = "Thinking…"; b.disabled = true; }
     }
+    briefWait();
     try { await api("/brief/refresh", {method:"POST"});
       toast(S.stats && S.stats.agent_alive === false
-        ? "Asked — the agent will write it when it's running"
-        : "Brief composing — check back in a minute ✨","ok");
-    } catch(e){ toast("Couldn't request brief","err"); }
+        ? "Asked. The agent will do it when it's running."
+        : "Reading your recent notes. It takes a minute or two.","ok");
+    } catch(e){ toast("Couldn't ask for it","err"); if (b){ b.classList.remove("spinning"); b.disabled = false; } }
     return; }
   const pact = t.closest("[data-pact]");
   if (pact){

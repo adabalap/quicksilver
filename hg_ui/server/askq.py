@@ -23,35 +23,45 @@ import time
 from bisect import bisect_left
 
 from . import fts
+from .words import WORD_APOS_RE, te_base
 
 STOP = frozenset("""a an the is are was were be been being of in on at to for with and or
     but if what when where who how why do does did my your his her its our their this that
     these those i you he she it we they me us them can could should would will shall may
     might must there here than then so as by from into about up down out over any some all
-    no not""".split())
+    no not
+    నా నేను నాకు మీ ఈ ఆ అది ఇది అవి ఇవి ఒక మరియు కానీ అయితే కూడా ఉంది ఉన్నాయి ఉన్న ఉందా ఉన్నాయా
+    ఏమి ఏం ఏమిటి ఏది ఏవి ఎప్పుడు ఎక్కడ ఎలా ఎందుకు ఎవరు ఎంత ఎన్ని""".split())
 
 # Words that name the request rather than its topic ("show my notes on X").
 FILLER = frozenset("""note notes wrote written write saved save captured anything everything
     something stuff thing things please tell show find list open get give see look
     search pull read know need want info information details related regarding
-    which way ways use using used""".split())
+    which way ways use using used
+    నోట్స్ నోట్ నోట్లు రాసిన రాసినవి రాశాను రాసుకున్న చూపించు చూపించండి చూపు చూపండి వెతుకు వెతకండి
+    చెప్పు చెప్పండి గురించి సంబంధించిన అన్ని అన్నీ కావాలి""".split())
 
 # Shorthand is learned, not listed: the agent records the shorthand each note uses
 # with its full form (note_aka.expansions, hg_agent about.py), so "wp" means
 # WordPress to someone who writes about WordPress, and nothing to anyone else.
 
 PENDING_WORDS = frozenset("""pending open left outstanding todo todos unfinished remaining
-    undone overdue incomplete""".split())
+    undone overdue incomplete
+    పెండింగ్ మిగిలిన మిగిలినవి మిగిలింది మిగిలాయి బాకీ చేయాల్సిన చేయాల్సినవి చెయ్యాల్సిన చెయ్యాల్సినవి""".split())
 DECIDE_WORDS = frozenset("""decide decided decision decisions chose chosen choose settled
-    agreed latest current currently final finally conclusion concluded""".split())
+    agreed latest current currently final finally conclusion concluded
+    నిర్ణయం నిర్ణయాలు నిర్ణయించాను నిర్ణయించుకున్నాను నిర్ణయించిన నిర్ణయించుకున్న చివరికి""".split())
 _QWORD = re.compile(r"^\s*(how|why|what|when|which|who|whom|whose|where|is|are|was|were|do|does|did|"
                     r"can|could|should|would|will|shall|explain|summari[sz]e|compare|tell)\b", re.I)
 _FIND = re.compile(r"^\s*(show|find|list|open|pull\s+up|search(\s+for)?|look\s+up|look\s+for)\b(\s+me)?(\s+all)?(\s+(of\s+)?my)?\b"
                    r"|\b(my\s+)?notes?\s+(on|about|for|regarding|related\s+to|with)\b"
-                   r"|\b(any|all)\s+notes?\b", re.I)
+                   r"|\b(any|all)\s+notes?\b"
+                   r"|చూపించు|చూపించండి|చూపు\s*$|చూపండి|వెతుకు|వెతకండి|(గురించి|మీద)\s+(రాసిన\s+)?నోట్", re.I)
+# A question word anywhere: Telugu puts the verb last, so "how/when" is rarely the first word.
+_TE_Q = re.compile(r"(?:^|\s)(ఎప్పుడు|ఎక్కడ|ఎలా|ఎందుకు|ఎవరు|ఏమి|ఏం|ఏమిటి|ఏది|ఎంత|ఎన్ని)(?=\s|$|\?)|(ఉందా|ఉన్నాయా|కదా)\s*\??\s*$")
 
 def _words(text):
-    return re.findall(r"[^\W_]+(?:'[^\W_]+)?", (text or "").lower())
+    return WORD_APOS_RE.findall((text or "").lower())
 
 def _plain(w):
     return w.isascii() and w.isalpha()
@@ -205,7 +215,8 @@ def parse(db, question, exact=False):
         intent = "decide"
     elif _FIND.search(question or "") and not re.match(r"^\s*(how|why)\b", question or "", re.I):
         intent = "find"
-    elif not _QWORD.search(question or "") and "?" not in (question or "") and 0 < len(content) <= 4:
+    elif not _QWORD.search(question or "") and not _TE_Q.search(question or "") and "?" not in (question or "") \
+            and 0 < len(content) <= 4:
         intent = "find"               # a few bare words ("fedora proot") is a search
     if intent in ("pending", "decide"):
         content = [w for w in content if w not in PENDING_WORDS and w not in DECIDE_WORDS
@@ -221,6 +232,9 @@ def parse(db, question, exact=False):
             continue
         seen.add(w)
         g = [w]
+        base = te_base(w)                 # "కారులో" also finds notes that say "కారు"
+        if base and not exact and _known(words, freq, base):
+            g.append(base)
         if not exact and freq:
             long = short.get(w)
             if long and long != w:

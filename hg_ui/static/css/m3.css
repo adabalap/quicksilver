@@ -19,6 +19,10 @@
      body-s     12/16 400   meta: dates, "now", counts
      label-l    14/20 500   buttons, segmented choices, drawer items, chips
      label-m    12/16 500   bottom navigation, small action labels, pills
+
+   Tracking is tighter than the published tokens (.5px on body-l, .4px on body-s):
+   at phone sizes those opened visible gaps in every settings line, and Google's own
+   apps don't use them either.
    ═══════════════════════════════════════════════════════════════════════════ */
 :root{
   --m3-headline-s:400 24px/32px var(--fs);
@@ -49,29 +53,29 @@ body{font-family:var(--fs);-webkit-font-smoothing:antialiased;text-rendering:opt
 .acat::first-letter,.detRow-sub::first-letter,.sheet-grp-h::first-letter{text-transform:uppercase}
 
 /* Cards in the feed */
-.c-title{font:var(--m3-title-m);letter-spacing:.15px}
-.c-body{font:var(--m3-body-m);letter-spacing:.25px}
-.c-foot{font:var(--m3-body-s);letter-spacing:.4px}
+.c-title{font:var(--m3-title-m);letter-spacing:0}
+.c-body{font:var(--m3-body-m);letter-spacing:.1px}
+.c-foot{font:var(--m3-body-s);letter-spacing:.1px}
 .c-foot .c-tag{font-weight:500}
 
 /* Settings */
-.set-t{font:var(--m3-body-l);letter-spacing:.5px;color:var(--ink)}
-.set-d{font:var(--m3-body-m);letter-spacing:.25px;color:var(--ink2)}
+.set-t{font:var(--m3-title-m);letter-spacing:0;color:var(--ink)}
+.set-d{font:var(--m3-body-m);letter-spacing:.05px;color:var(--ink2)}
 .set-seg-b,.swb{font:var(--m3-label-l);letter-spacing:.1px}
 
 /* Drawer */
 .mitem{font:var(--m3-label-l);letter-spacing:.1px}
 .mstat-v{font:var(--m3-headline-s)}
-.mstat-l{font:var(--m3-label-m);letter-spacing:.5px;color:var(--mut)}
-.mfoot{font:var(--m3-body-s);letter-spacing:.4px}
+.mstat-l{font:var(--m3-label-m);letter-spacing:.1px;color:var(--mut)}
+.mfoot{font:var(--m3-body-s);letter-spacing:.1px}
 
 /* Bottom navigation, actions, pills, chips, meta */
-.nitem{font:var(--m3-label-m);letter-spacing:.5px}
-.act-ic-l{font:var(--m3-label-m);letter-spacing:.5px}
-.stpill,.pill,.chip,.acat{font-weight:500;letter-spacing:.5px}
+.nitem{font:var(--m3-label-m);letter-spacing:.1px}
+.act-ic-l{font:var(--m3-label-m);letter-spacing:.1px}
+.stpill,.pill,.chip,.acat{font-weight:500;letter-spacing:.1px}
 .tag{font:var(--m3-label-l);letter-spacing:.1px}
-.meta,.stcap,.dmeta,.detRow-sub,.rel-s{font:var(--m3-body-s);letter-spacing:.4px}
+.meta,.stcap,.dmeta,.detRow-sub,.rel-s{font:var(--m3-body-s);letter-spacing:.1px}
 .dmore summary{font:var(--m3-label-l);letter-spacing:.1px}
 
 /* Inputs read at body-large, the size that also stops the browser zooming on focus */
-input,textarea,select{letter-spacing:.15px}
+input,textarea,select{letter-spacing:0}

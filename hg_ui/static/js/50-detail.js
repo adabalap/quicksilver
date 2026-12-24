@@ -24,6 +24,13 @@ function renderDetail(n){
   // only in the ⋯ sheet, and easy to miss).
   if (n.archived) h += `<div class="arch-band" role="status"><span>In your archive</span>
     <button type="button" class="arch-undo" id="unarchBtn">Unarchive</button></div>`;
+  // This note was overtaken by a newer one, or overtook an older one: said above the text,
+  // because it changes how the text should be read.
+  (n.changes||[]).slice(0,2).forEach(c=>{
+    const old = c.old_id === n.id;
+    h += `<div class="chg-band"><button type="button" class="chg-go" data-pact="open" data-id="${esc(old?c.new_id:c.old_id)}">
+        <span>${old ? "You changed this on "+esc(askDate(c.new_at)) : "This changes what you wrote on "+esc(askDate(c.old_at))}</span><b>${esc(old?c.after:c.before)}</b></button>
+      <button type="button" class="db-ic" data-chg-act="dismiss" data-chg-id="${c.id}" aria-label="Not a change" title="Not a change">✕</button></div>`; });
   // A summary earns its place above a note only when the note is long enough
   // to need one. Over a two-line note it repeats the note, in the agent's
   // words, in the most prominent spot on the screen.

@@ -9,9 +9,10 @@ agent turns into an all-day calendar event when Google Calendar is connected. "D
 same fields the task list uses (done / dismissed), so nothing here is a second source of truth.
 """
 import json
+import re
 import sqlite3
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from flask import abort, jsonify, request
 
@@ -50,9 +51,45 @@ def _gone(db, fid):
     return jsonify({"error": "gone", "message": "That task is already finished or removed."}), 409
 
 
+def _next_workday(d):
+    d += timedelta(days=1)
+    while d.weekday() >= 5:
+        d += timedelta(days=1)
+    return d
+
+
+def live_date(move, stored, now=None):
+    """The day this proposal offers, as of now. A card can wait for days, and the day it was
+    written with then lies in the past: on 24 Dec it offered "Move to Mon 21 Dec", and accepting
+    made a reminder for a day already gone. Same rule as the agent's followups.plan_date."""
+    if move == "drop":
+        return stored
+    now = now or datetime.now()
+    today = now.date()
+    if stored and stored >= today.isoformat():
+        return stored
+    if move == "reschedule" or now.hour >= 19:
+        return _next_workday(today).isoformat()
+    return today.isoformat()
+
+
+def _live_reason(r, now=None):
+    """"Open 12 days" was true the day it was written; count on from there."""
+    m = re.match(r"Open (\d+) days?\b(.*)", r["reason"] or "", re.S)
+    if not m:
+        return r["reason"]
+    try:
+        made = datetime.fromisoformat((r["created_at"] or "").replace("Z", "+00:00")).astimezone()
+        extra = max(0, ((now or datetime.now()).date() - made.date()).days)
+    except ValueError:
+        extra = 0
+    return f"Open {int(m.group(1)) + extra} days{m.group(2)}"
+
+
 def _public(r):
     return {"id": r["id"], "note_id": r["note_id"], "note_title": r["note_title"], "text": r["text"],
-            "move": r["move"], "move_date": r["move_date"], "step": r["step"], "reason": r["reason"]}
+            "move": r["move"], "move_date": live_date(r["move"], r["move_date"]), "step": r["step"],
+            "reason": _live_reason(r)}
 
 
 def live_pending(db):
@@ -122,12 +159,12 @@ def accept_followup(fid):
     # button. An explicit date in the body overrides it; anything that is not a
     # plain ISO day is ignored rather than rejected, so a malformed value falls
     # back to the suggestion instead of failing the whole action.
-    date = r["move_date"] or ""
+    date = live_date(r["move"], r["move_date"]) or ""
     want = ((request.get_json(silent=True) or {}).get("date") or "").strip()
     if want:
         try:
-            datetime.strptime(want, "%Y-%m-%d")
-            date = want
+            if datetime.strptime(want, "%Y-%m-%d").date() >= datetime.now().date():
+                date = want            # a day already gone is not a plan
         except ValueError:
             pass
     desc = f"Start with: {r['step']}" if r["step"] else ""
@@ -141,7 +178,8 @@ def accept_followup(fid):
         db.execute("INSERT INTO reminders (id, note_id, title, datetime_hint, datetime_resolved, "
                    "description, source) VALUES (?,?,?,?,?,?, 'user')",
                    (reminder_id, r["note_id"], title, date, date, desc))
-    db.execute("UPDATE followups SET reminder_id=? WHERE id=?", (reminder_id, fid))
+    # Keep the day actually planned: "planned for … — still open" is worked out from it later.
+    db.execute("UPDATE followups SET reminder_id=?, move_date=? WHERE id=?", (reminder_id, date, fid))
     _close(db, fid, "accepted")
     db.commit()
     _broadcast("followups_changed", {"id": fid})

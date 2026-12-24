@@ -3,8 +3,9 @@ import json
 import re
 from flask import jsonify, request
 
-from . import askq
+from . import askq, changes
 from .core import _broadcast, _nanoid, _now, app, get_db
+from .words import WORD, WORD_APOS_RE, words as all_words
 from .notes_common import _note_row
 from .search import MAX_ASK_EXCERPT_CHARS, _parse_temporal, _retrieve
 
@@ -46,7 +47,7 @@ MAX_WINDOW_CHARS = 450
 
 def _is_window_only(residual: str) -> bool:
     """True when nothing is left of the question, once the time phrase and filler words are removed."""
-    words = [w for w in re.findall(r"[\w']+", (residual or "").lower())
+    words = [w for w in WORD_APOS_RE.findall((residual or "").lower())
              if w not in _ASK_STOPWORDS and w not in _WINDOW_GENERIC]
     return not words
 
@@ -106,7 +107,7 @@ def _split_sents(text: str) -> list:
 def _ref_words(text: str) -> dict:
     """{stem: original word} for the content words of `text`."""
     out = {}
-    for w in re.findall(r"\w+", (text or "").lower()):
+    for w in all_words(text):
         if w in _ASK_STOPWORDS:
             continue
         if w.isascii():
@@ -120,7 +121,7 @@ def _ref_words(text: str) -> dict:
         out.setdefault(stem, w)
     return out
 
-_HASHTAG = re.compile(r"(?<!\w)#[\w-]+")
+_HASHTAG = re.compile(rf"(?<!\w)#(?:{WORD}|[_-])+")
 
 def _latin_share(text: str) -> float:
     """Share of the letters in `text` that are Latin script (0..1)."""
@@ -328,8 +329,7 @@ def ask_notes():
     # A follow-up like "and the one after that?" has almost no searchable
     # content of its own. Borrow the previous question's words so retrieval
     # still lands on the right topic; a self-contained follow-up is left alone.
-    if history and len([w for w in re.findall(r"\w+", search_text.lower())
-                        if w not in _ASK_STOPWORDS]) <= 3:
+    if history and len([w for w in all_words(search_text) if w not in _ASK_STOPWORDS and w not in askq.STOP]) <= 3:
         search_text = (history[-1]["question"] + " " + search_text).strip()
     time_filter, time_params = "", []
     if lo and hi:
@@ -456,6 +456,16 @@ def ask_notes():
             elif nid in carried:
                 ex["level"] = "related"
             excerpts.append(ex)
+
+    # A note the person has since overtaken says so, to them and to the model: an old decision
+    # in the excerpts must not come back as the answer (changes.py).
+    if excerpts and mode != "chat":
+        late = changes.overtaken(db, [e["id"] for e in excerpts])
+        for e in excerpts:
+            c = late.get(e["id"])
+            if c:
+                e["changed"] = {"id": c["new_id"], "after": c["after"], "at": c["new_at"], "title": c["new_title"]}
+                e["text"] = f"(Changed later, on {(c['new_at'] or '')[:10]}: {c['after']})\n" + e["text"]
 
     if intent == "find":
         # "Show my notes on X": the notes are the answer. No model call, no wait.

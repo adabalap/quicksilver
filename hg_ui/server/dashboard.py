@@ -3,7 +3,7 @@ import sqlite3
 from datetime import datetime, timezone
 from flask import jsonify, request
 
-from .core import AGENT_ALIVE_SECONDS, _broadcast, _iso_ago, app, get_db
+from .core import AGENT_ALIVE_SECONDS, _broadcast, _iso_ago, _settings_json, _settings_put, app, get_db
 from .highlights import HL_COLOR_OF, HL_RE
 from .notes_common import _note_row
 from .search import _embed_active
@@ -291,41 +291,43 @@ def list_highlights():
                             "color": color, "text": text})
     return jsonify({"highlights": out, "count": len(out)})
 
+THEME_MIN = 4                 # notes on one tag in a week before it is worth offering
+
 @app.route("/api/consolidation", methods=["GET"])
 def get_consolidation():
-    """The agent's current consolidation offer, if any (theme with 4+ notes)."""
+    """The agent's current theme offer, if any (a tag with 4+ notes this week).
+
+    The count is this week's, taken now: the card says "this week", and used to
+    show every note the tag ever had. An offer whose week has passed is not shown."""
     db = get_db()
-    import json as _j
-    row = db.execute("SELECT value FROM settings WHERE key='consolidation_offer'").fetchone()
-    if not row:
-        return jsonify({"offer": None})
-    try:
-        offer = _j.loads(row["value"])
-    except Exception:
-        return jsonify({"offer": None})
-    # hydrate note count still valid
+    offer = _settings_json(db, "consolidation_offer", {})
     tag = offer.get("tag")
-    if tag:
-        cnt = db.execute(
-            "SELECT COUNT(DISTINCT note_id) FROM tags WHERE tag=?", (tag,)).fetchone()[0]
-        offer["note_count"] = cnt
-    return jsonify({"offer": offer})
+    if not tag:
+        return jsonify({"offer": None})
+    n = db.execute("SELECT COUNT(DISTINCT t.note_id) FROM tags t JOIN notes n ON n.id=t.note_id WHERE t.tag=? "
+                   "AND n.created_at >= ? AND n.is_daily=0 AND n.hidden=0 AND n.archived=0",
+                   (tag, _iso_ago(7 * 86400))).fetchone()[0]
+    if n < THEME_MIN:
+        return jsonify({"offer": None})
+    return jsonify({"offer": {**offer, "note_count": n}})
 
-@app.route("/api/consolidation/accept", methods=["POST"])
-def accept_consolidation():
-    """User accepts — agent will draft a consolidated note on its next tick."""
+@app.route("/api/consolidation/<any(accept,dismiss):act>", methods=["POST"])
+def answer_consolidation(act):
+    """Answered either way: the offer goes, and the agent leaves this tag alone for two weeks
+    (consolidation_answered). Dismissing used to delete the offer and nothing else, so the
+    agent offered the same theme again a minute later. Drafting itself is the app's Write from
+    tags, which reads the notes within the model's limits, shows its sources and can be saved
+    as a note; the agent's own one-shot draft failed on any tag with more than a few notes."""
     db = get_db()
-    db.execute("INSERT INTO settings (key, value) VALUES ('consolidation_accepted','1') "
-               "ON CONFLICT(key) DO UPDATE SET value='1'")
+    offer = _settings_json(db, "consolidation_offer", {})
+    if offer.get("tag"):
+        done = _settings_json(db, "consolidation_answered", {})
+        done = {k: v for k, v in done.items() if v > _iso_ago(30 * 86400)}
+        done[offer["tag"]] = _iso_ago(0)
+        _settings_put(db, "consolidation_answered", done)
+    db.execute("DELETE FROM settings WHERE key IN ('consolidation_offer','consolidation_accepted')")
     db.commit()
-    return jsonify({"ok": True, "message": "Drafting a consolidated note…"})
-
-@app.route("/api/consolidation/dismiss", methods=["POST"])
-def dismiss_consolidation():
-    db = get_db()
-    db.execute("DELETE FROM settings WHERE key='consolidation_offer'")
-    db.commit()
-    return jsonify({"ok": True})
+    return jsonify({"ok": True, "tag": offer.get("tag")})
 
 @app.route("/api/brief", methods=["GET"])
 def daily_brief():

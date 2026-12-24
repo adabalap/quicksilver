@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 
 from flask import jsonify, request
 
-from .core import _broadcast, app, get_db
+from .core import _broadcast, app, get_db, inr
 from .settings import _get_prefs
 
 OVERDUE_SHOW_DAYS = 14
@@ -96,7 +96,7 @@ def bill_add():
         db.execute("INSERT INTO note_state (note_id, status, body_hash) VALUES (?,?,?)",
                    (host, "approved", hashlib.sha1(body.encode()).hexdigest()[:16]))
         _put(db, "sms_host_note", host)
-    amt = f"₹{amount:,.0f}" if amount == int(amount) else f"₹{amount:,.2f}"
+    amt = inr(amount)
     now = datetime.now()
     rids = []
     for when, label in ((due - timedelta(days=2), "due in 2 days"), (due, "due today")):

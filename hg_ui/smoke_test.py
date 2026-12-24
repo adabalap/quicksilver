@@ -266,6 +266,12 @@ def main():
         qs.get_db().execute("INSERT INTO settings (key,value) VALUES ('consolidation_offer',?)",
                             (json.dumps({"tag": "smoke", "note_count": 5, "ts": time.time()}),))
         qs.get_db().commit()
+    check("no theme offer without enough notes this week", c.get("/api/consolidation").get_json()["offer"] is None)
+    with qs.app.app_context():
+        for _i in range(4):
+            _n = c.post("/api/notes", json={"body": f"smoke theme note {_i}"}).get_json()["id"]
+            qs.get_db().execute("INSERT OR IGNORE INTO tags (note_id, tag) VALUES (?, 'smoke')", (_n,))
+        qs.get_db().commit()
     off = c.get("/api/consolidation").get_json()["offer"]
     check("consolidation offer surfaced", off and off["tag"] == "smoke")
 
@@ -495,8 +501,8 @@ def main():
     check("compose AI control is two-state On/Off",
           "setAiMode" in _html and "toggleAiMode" in _html
           and 'role="switch"' in _html)
-    check("dashboard is the Agent Dashboard with tappable tiles, live refresh and no stale vitals",
-          "Agent Dashboard" in _html and 'class="dtiles dsec"' in _html and "pulseSoon" in _html
+    check("the dashboard refreshes itself and shows no stale vitals",
+          'id="pulseSheet"' in _html and "agentCard(" in _html and "pulseSoon" in _html
           and "const t = alive ?" in _html)
     check("reminders tab sits between actions and connections",
           _html.index('data-view="vReminders"') > _html.index('data-view="vActs"')
@@ -531,11 +537,11 @@ def main():
     # Actions aging drill-down filters to only aging items.
     check("actions endpoint supports aging filter", "aging" in _app_source() and "actions_aging" in _app_source())
     check("dashboard rows still link into filtered views",
-          "vActs?done=1" in _html and "view:vConn" in _html)
+          "vActs?done=1" in _html and "view:vReminders" in _html and "vActs?aging=1" in _html)
     # Calendar events formatted uniformly + sorted (dated first).
     check("calendar has uniform date formatter", "fmtEventDate" in _html)
     check("calendar resolves relative hints for sorting", "resolveEventDate" in _html)
-    check("calendar groups events (Today/Tomorrow/Upcoming/Someday)", "cal-grp-h" in _html and 'section("Today"' in _html and 'section("Upcoming"' in _html)
+    check("bills and dated reminders share one Coming up list", "loadComingUp" in _html and '"/today"' in _html)
     check("archive & hide actions present", 'id="archBtn"' in _html and 'id="hideBtn"' in _html)
     check("archived/hidden menu views present", 'data-lv="archived"' in _html and 'data-lv="hidden"' in _html)
     check("stash label used (not 'Hidden')", ">Stash<" in _html and ">Hidden<" not in _html)

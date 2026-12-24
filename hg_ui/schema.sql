@@ -126,6 +126,26 @@ CREATE TABLE IF NOT EXISTS reminders (
     created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
+-- ── A newer note that changes an earlier one (computed by daemon, evolve.py) ──
+-- One row per pair ever checked: 'none' means the model compared them and found no
+-- change, so a pair is never asked about twice. before_text/after_text are what each
+-- note says, checked against that note's words before they are stored.
+CREATE TABLE IF NOT EXISTS note_changes (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    old_id      TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    new_id      TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+    topic       TEXT NOT NULL DEFAULT '',
+    before_text TEXT NOT NULL DEFAULT '',
+    after_text  TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','ok','dismissed','none')),
+    src_hash    TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    resolved_at TEXT,
+    UNIQUE(old_id, new_id)
+);
+CREATE INDEX IF NOT EXISTS idx_note_changes_old ON note_changes(old_id, status);
+CREATE INDEX IF NOT EXISTS idx_note_changes_new ON note_changes(new_id, status);
+
 -- ── Note relationships (computed by daemon) ───────────────────────────────────
 CREATE TABLE IF NOT EXISTS relationships (
     note_id_a   TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,

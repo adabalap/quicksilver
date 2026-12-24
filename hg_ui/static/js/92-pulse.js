@@ -82,10 +82,7 @@ function applyTheme(v){
   const root = document.documentElement;
   if (v === "light" || v === "dark") root.dataset.theme = v;
   else delete root.dataset.theme;        // "system" → let the media query decide
-  const dark = v === "dark" ||
-    (v === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
-  const m = document.querySelector('meta[name="theme-color"]');
-  if (m) m.setAttribute("content", dark ? "#2d2766" : "#6C5CE7");
+  _applyNtAttr();                        // the phone's own bars follow (theme-color)
   // Card backgrounds are per-note pastels set inline, and the light/dark palettes
   // differ — so re-render the visible list and any open detail to pick up the
   // right palette immediately rather than on next load.
@@ -103,24 +100,24 @@ function renderSettings(){
     <div class="set-group">
       <div class="set-glabel">Appearance</div>
       <div class="set-item">
-        <div class="set-t">Theme</div>
-        <div class="set-d">System follows your device's light/dark setting.</div>
+        <div class="set-t">Light or dark</div>
         <div class="set-seg" id="themeOpts">
           ${["system","light","dark"].map(v=>
             `<button class="set-seg-b${_theme===v?" on":""}" data-theme-set="${v}">${v==="system"?"Auto":v[0].toUpperCase()+v.slice(1)}</button>`).join("")}
         </div>
+        ${_theme==="light" ? "" : `<div class="set-row"><div class="set-d">Pure black in dark mode, easier on an OLED battery</div>
+          <button type="button" class="sw" role="switch" aria-checked="${getBlack()}" aria-label="Pure black in dark mode" data-look="hg_black" data-v="${getBlack()?"0":"1"}"></button></div>`}
       </div>
       <div class="set-item">
-        <div class="set-t">Note text</div>
-        <div class="set-d">Your phone's own font, like a notes app; or a book serif for long reading.</div>
-        <div class="set-seg" id="noteFontOpts">
-          ${[["system","Phone font"],["serif","Serif"]].map(([v,l])=>
-            `<button class="set-seg-b${getNoteFont()===v?" on":""}" data-note-font-set="${v}">${l}</button>`).join("")}
+        <div class="set-t">App colour</div>
+        <div class="look-s" id="schemeOpts" role="radiogroup" aria-label="App colour">
+          ${Object.entries(SCHEMES).map(([k,c])=>`<button type="button" class="look-b${getScheme()===k?" on":""}" role="radio" aria-checked="${getScheme()===k}"
+            data-look="hg_scheme" data-v="${k}"><i style="--a:${c[1]};--b:${c[5]}"></i>${c[0]}</button>`).join("")}
         </div>
       </div>
       <div class="set-item">
-        <div class="set-t">Note color</div>
-        <div class="set-d">${NOTE_THEMES[_noteTheme]?.d || "Pick a mood for your notes feed — like choosing a chat wallpaper."}</div>
+        <div class="set-t">Note cards</div>
+        <div class="set-d">${NOTE_THEMES[_noteTheme]?.d || ""}</div>
         <div class="set-swatches theme-grid" id="noteThemeOpts">
           ${Object.keys(NOTE_THEMES).map(v=>{
             const t = NOTE_THEMES[v];
@@ -130,6 +127,21 @@ function renderSettings(){
               <span class="swb-l">${esc(t.label)}</span>
             </button>`;
           }).join("")}
+        </div>
+      </div>
+      <div class="set-item">
+        <div class="set-t">Note font</div>
+        <div class="set-d">${esc(NOTE_FONTS[getNoteFont()][1])}</div>
+        <div class="look-f" id="noteFontOpts">
+          ${Object.entries(NOTE_FONTS).map(([v,[l]])=>
+            `<button type="button" class="${getNoteFont()===v?"on":""}" data-note-font-set="${v}"><b>మనసు Mind</b><span>${l}</span></button>`).join("")}
+        </div>
+      </div>
+      <div class="set-item">
+        <div class="set-t">Note text size</div>
+        <div class="set-seg" id="noteSizeOpts">
+          ${[["s","Small"],["m","Normal"],["l","Large"],["xl","Largest"]].map(([v,l])=>
+            `<button class="set-seg-b${getNoteSize()===v?" on":""}" data-look="hg_note_size" data-v="${v}">${l}</button>`).join("")}
         </div>
       </div>
     </div>
@@ -170,8 +182,8 @@ function renderSettings(){
       </div>
 
       <div class="set-item">
-        <div class="set-t">Daily brief</div>
-        <div class="set-d">On-demand keeps the agent quiet until you tap refresh.</div>
+        <div class="set-t">Daily thought</div>
+        <div class="set-d">Once a day the model reads your last few days of notes and says what connects them, on the dashboard. On demand waits until you ask.</div>
         ${_setOpt("brief_mode", [{v:"ondemand",label:"On demand"},{v:"auto",label:"Automatic"}])}
       </div>
 
@@ -344,21 +356,14 @@ async function openPulse(silent){
   // Vitals are the agent's last report. When it's offline they're history, not status, so
   // we show "last seen" instead of a stale "46°C".
   const t = alive ? tel : {};
-  const thermal = t.thermal_state||"cool";
   const inflight = (jb.queued||0)+(jb.running||0);
-  const model = tel.medha_ok===false ? "Medha down · built-in model" : tel.medha_ok===true ? "Medha live" : (tel.model && tel.model!=="unknown" ? tel.model : "");
-  const seen = p.agent_last_seen ? "seen "+relTime(p.agent_last_seen)+(relTime(p.agent_last_seen)==="now"?"":" ago") : "never seen";
   const hr = new Date().getHours();
   const greet = hr<5?"Late night":hr<12?"Good morning":hr<17?"Good afternoon":"Good evening";
-  const tile = (icon,n,l,nav,tone)=>`<button class="dtile ${tone||""}" data-pulse-nav="${nav}"><span class="dtile-i">${svgIcon(icon,18)}</span><span class="dtile-n">${n}</span><span class="dtile-l">${l}</span></button>`;
-  // 1 ─ the greeting and one line of status. Detail lives in the footer.
-  let h = `<div class="dgreet dsec"><div class="dgreet-h">${greet}</div>
-    <div class="dgreet-s"><span class="pulse-hero-dot" style="${alive?"":"opacity:.4"}"></span>${alive
-      ? "Agent live"+(model?" · "+esc(model):"")+(inflight?` · ${inflight} in the queue`:"")
-      : "Agent offline · "+esc(seen)}</div></div>
+  // 1 ─ the day, the model's one thought, and what is coming up (async slots).
+  let h = `<header class="db-hi dsec"><h2>${greet}</h2><p>${esc(new Date().toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"long"}))}</p></header>
     <div id="briefSlot" class="dsec"></div>
-    <div id="fuSlot" class="dsec"></div>`;
-  // 2 ─ what needs you. Quiet when nothing does.
+    <div id="upSlot" class="dsec"></div>`;
+  // 2 ─ what needs you. Decisions first, then anything stuck. Quiet when nothing does.
   const needs = [];
   // First: these are things the person pressed Save on, so they are the
   // likeliest of anything here to be wanted right now.
@@ -367,95 +372,145 @@ async function openPulse(silent){
   if (d.pending_review) needs.push(dRow("eye","Notes waiting for review", d.pending_review, "", "filter:pending"));
   if (d.errors_current) needs.push(dRow("alert","Couldn't be processed", d.errors_current, "warn", "errors:"));
   if (jb.dead) needs.push(`<div class="drow"><div class="drow-i warn">${svgIcon("stop",17)}</div>
-      <div class="drow-t">Failed every retry</div><div class="drow-v" style="color:var(--amber)">${jb.dead}</div>
+      <div class="drow-t">Failed every retry</div><div class="drow-v warn">${jb.dead}</div>
       <button class="ghost" data-pact="retry-jobs" style="padding:6px 12px;margin-left:6px">Retry</button></div>`);
-  if (d.actions_aging) needs.push(dRow("clock","Tasks over a week old", d.actions_aging, "warn", "view:vActs?aging=1"));
-  const calmAll = !needs.length && !((S.stats||{}).followups);
-  if (needs.length) h += `<div class="sect">Needs you</div><div class="dcard dsec">${needs.join("")}</div>`;
-  else if (calmAll) h += `<div class="dcard dsec dclear">${svgIcon("tick",18)}<span>You're all caught up. Nothing needs you right now.</span></div>`;
-  // 3 ─ what the agent did today (exact counts), with the recent items folded away
-  const bits = [];
-  const pl = (n,w)=>`${n} ${w}${n===1?"":"s"}`;
+  // An old task the decision card already asks about is not listed a second time.
+  const aging = Math.max(0, (d.actions_aging||0) - ((S.stats||{}).followups||0));
+  if (aging) needs.push(dRow("clock","Tasks over a week old", aging, "warn", "view:vActs?aging=1"));
+  h += `<div id="fuSlot" class="dsec"></div><div id="chgSlot" class="dsec"></div>`;
+  if (needs.length) h += `<div class="db-h">Needs you</div><div class="db-c dsec" style="padding:4px 16px">${needs.join("")}</div>`;
+  else if (!((S.stats||{}).followups)) h += `<div class="db-c dsec dclear" style="padding:16px;margin-top:14px">${svgIcon("tick",18)}<span>You're all caught up. Nothing needs you right now.</span></div>`;
+  // 3 ─ the week, with the numbers on the bars
+  const cap = p.capture||[], capMax = Math.max(1, ...cap.map(c=>c.n)), capTot = cap.reduce((x,c)=>x+c.n,0);
+  const dn = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+  const dName = c => dn[new Date(c.d+"T12:00:00").getDay()];
+  const doneN = d.done_this_week||0;
+  h += `<div class="db-h">Last 7 days</div>
+    <div class="db-c db-wk dsec">
+      <div class="dchart" role="img" aria-label="Notes captured per day: ${cap.map(c=>dName(c)+" "+c.n).join(", ")}">
+        ${cap.map((c,i)=>`<div class="dbar${i===cap.length-1?" now":""}">
+          <span class="dbar-n">${c.n||""}</span>
+          <div class="dbar-b"><i style="height:${c.n?Math.max(8,Math.round(100*c.n/capMax)):3}%"></i></div>
+          <span class="dbar-d">${dName(c)}</span></div>`).join("")}
+      </div>
+      <div class="db-nums"><button type="button" data-pulse-nav="view:vNotes"><b>${capTot}</b><span>note${capTot===1?"":"s"} captured</span></button>
+        <button type="button" data-pulse-nav="view:vActs?done=1"><b>${doneN}</b><span>task${doneN===1?"":"s"} done</span></button></div>
+    </div>
+    <div id="consolCard"></div>`;
+  if ((p.top_tags_week||[]).length){
+    h += `<div class="tags dsec" style="margin:12px 2px 0">`
+       + p.top_tags_week.map(t=>`<span class="tag" data-tag="${esc(t.tag)}" style="cursor:pointer">#${esc(t.tag)} <span style="opacity:.6">${t.c}</span></span>`).join("")
+       + `</div>`;
+  }
+  // 4 ─ the agent: one line; what it did today, its vitals and its search index are a tap away
+  h += agentCard(p, {alive, t, tel, inflight, jb, ix, tdy});
+  if (silent){
+    // Swap only what we own; keep the brief / calendar / consolidation cards the
+    // user is already looking at, and their scroll position.
+    // morph(): only the sections whose content changed are touched, so the screen doesn't flash and
+    // the scroll position stays put. The async slots keep what they already show.
+    const keep = ["briefSlot","upSlot","fuSlot","chgSlot","consolCard"];
+    const _od = [...$("pulseBody").querySelectorAll("details")];
+    morph($("pulseBody"), h, {pre: frag=>{ [...frag.querySelectorAll("details")].forEach((d,i)=>{ if (_od[i] && _od[i].open) d.setAttribute("open",""); });
+      keep.forEach(id=>{
+      const o = $(id), n = frag.getElementById ? frag.getElementById(id) : frag.querySelector("#"+id);
+      if (o && n) n.innerHTML = o.innerHTML; }); }});
+    loadFollowups(); loadComingUp(); loadChanges();
+    return;
+  }
+  $("pulseBody").innerHTML = h; $("pulseBody")._mh = null;
+  loadBrief();
+  loadComingUp();
+  loadFollowups();
+  loadChanges();
+  loadConsolidation();
+}
+/* The model behind search by meaning, in words: MiniLM only knows English, so with it a
+   Telugu note is found by its words and not by what it means. Worth saying, to a
+   person with Telugu notes. */
+function searchModelWords(m){
+  if (/^medha:/.test(m||"")) return "By meaning, with Medha's model (Telugu and English)";
+  if (/minilm-l6/i.test(m||"")) return "By meaning in English; Telugu notes by their words until Medha is on";
+  return "By meaning, with " + (m||"").split("/").pop();
+}
+function agentCard(p, o){
+  const {alive, t, tel, inflight, jb, ix, tdy} = o;
+  const medhaOff = alive && tel.medha_ok === false, thermal = t.thermal_state||"cool";
+  const seen = p.agent_last_seen ? "Last seen "+relTime(p.agent_last_seen)+(relTime(p.agent_last_seen)==="now"?"":" ago") : "Never seen";
+  const title = !alive ? "Agent is off" : medhaOff ? "Agent is on, Medha is off" : "Agent is on";
+  const sub = !alive ? seen : inflight ? `Working on ${inflight} thing${inflight===1?"":"s"}`
+    : medhaOff ? "Using the slower built-in model" : tel.medha_ok ? "Running on Medha" : "Nothing in the queue";
+  const pl = (n,w)=>`${n} ${w}${n===1?"":"s"}`, bits = [];
   if (tdy.organised) bits.push("organised "+pl(tdy.organised,"note"));
   if (tdy.tasks) bits.push("found "+pl(tdy.tasks,"task"));
   if (tdy.reminders) bits.push("set "+pl(tdy.reminders,"reminder"));
   if (tdy.planned) bits.push("planned "+pl(tdy.planned,"follow-up"));
   const act = p.activity||[];
   const kindIc = {organised:"sparkle", task:"check", reminder:"bell"}, kindVb = {organised:"Organised", task:"Found task", reminder:"Found reminder"};
-  h += `<div class="sect">Today</div><div class="dcard dsec">
-    <div class="dtoday">${bits.length
-      ? "Today the agent "+bits.slice(0,-1).join(", ")+(bits.length>1?" and ":"")+bits[bits.length-1]+"."
-      : "Nothing yet today. The agent works as you write."}</div>
-    ${act.length?`<details class="dmore"><summary>Recent activity</summary>`+act.map(a=>`<div class="drow" data-pact="open" data-id="${esc(a.id)}" style="cursor:pointer">
+  return `<details class="db-c db-ag dsec ${!alive?"off":medhaOff?"warn":""}">
+    <summary><i></i><div><b>${title}</b><span>${esc(sub)}</span></div>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+    <div class="db-ag-b">
+      <p class="db-ag-n">${medhaOff ? "Open Medha and start it to speed things up. Until then your notes are still organised, but search words and comparing new notes with old ones wait for it."
+        : bits.length ? "Today it "+bits.slice(0,-1).join(", ")+(bits.length>1?" and ":"")+bits[bits.length-1]+"." : "Nothing yet today. It works as you write."}</p>
+      ${ix?`<div class="drow" style="flex-direction:column;align-items:stretch;gap:7px">
+        <div style="display:flex;align-items:center;gap:12px"><div class="drow-i">${svgIcon("search",17)}</div>
+        <div class="drow-t">Search index</div><div class="drow-v">${ix.done}/${ix.total}</div></div>
+        ${ix.done<ix.total?`<div class="dprog" role="progressbar" aria-valuemin="0" aria-valuemax="${ix.total}" aria-valuenow="${ix.done}" aria-label="Search index"><i style="width:${ix.total?Math.round(100*ix.done/ix.total):100}%"></i></div>`:""}
+        <div class="dmeta">${esc(searchModelWords(ix.model))}${ix.done<ix.total?" · indexing in the background":""}</div>
+        ${(ix.waiting||[]).length?`<div class="dmeta">Still waiting: ${ix.waiting.map(w=>`<a href="#" data-pact="open" data-id="${esc(w.id)}">${esc(w.title)}</a>`).join(" · ")}</div>`:""}</div>`:""}
+      ${alive&&t.avg_latency_s!=null?dRow("clock","Average per note", t.avg_latency_s+"s", "", ""):""}
+      ${alive?dRow(thermal==="hot"?"flame":thermal==="warm"?"thermo":"snow","Temperature", t.soc_temp_c!=null?t.soc_temp_c+"°C · "+thermal:thermal, thermal==="hot"?"warn":"", ""):""}
+      ${jb.retrying?dRow("retry","Waiting to retry", jb.retrying, "warn", ""):""}
+      ${act.length?`<details class="dmore"><summary>Recent activity</summary>`+act.map(a=>`<div class="drow" data-pact="open" data-id="${esc(a.id)}" style="cursor:pointer">
         <div class="drow-i">${svgIcon(kindIc[a.kind]||"note",17)}</div>
         <div class="drow-t" style="min-width:0"><div class="dtrunc">${esc(a.title||"Untitled note")}</div>
           <div class="dmeta">${kindVb[a.kind]||""} · ${esc(relTime(a.t))}</div></div></div>`).join("")+`</details>`:""}
-  </div>`;
-  // 4 ─ at a glance: only what isn't zero
-  const glance = [
-    [d.open_actions, "check", "Open tasks", "view:vActs", ""],
-    [d.connections, "link", "Connections", "view:vConn", ""],
-    // No "Protected" tile: it counts a setting, not anything to do, and a
-    // dashboard tile is a door to something that needs you.
-  ].filter(x=>x[0]);
-  if (glance.length) h += `<div class="sect">At a glance</div><div class="dtiles dsec" style="grid-template-columns:repeat(${glance.length},1fr)">`
-    + glance.map(x=>tile(x[1], x[0], x[2], x[3], x[4])).join("") + `</div>`;
-  // 5 ─ the week, with the numbers on the bars
-  const cap = p.capture||[], capMax = Math.max(1, ...cap.map(c=>c.n)), capTot = cap.reduce((x,c)=>x+c.n,0);
-  const dn = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
-  const dName = c => dn[new Date(c.d+"T12:00:00").getDay()];
-  h += `<div class="sect">This week</div>
-    <div class="dcard dsec">
-      <div class="dchart" role="img" aria-label="Notes captured per day: ${cap.map(c=>dName(c)+" "+c.n).join(", ")}">
-        ${cap.map((c,i)=>`<div class="dbar${i===cap.length-1?" now":""}">
-          <span class="dbar-n">${c.n}</span>
-          <div class="dbar-b"><i style="height:${c.n?Math.max(8,Math.round(100*c.n/capMax)):3}%"></i></div>
-          <span class="dbar-d">${dName(c)}</span></div>`).join("")}
+    </div></details>`;
+}
+/* Coming up: bills and dated reminders in one list, from the data (server/today.py), so a
+   date or an amount here is never the model's wording. */
+async function loadComingUp(){
+  const host = $("upSlot"); if (!host) return;
+  let r; try { r = await api("/today"); } catch(e){ return; }
+  const items = r.items||[], show = items.slice(0,4), more = items.length - show.length + (r.more||0);
+  const row = x=>{
+    const d = new Date(x.date+"T12:00:00"), wd = d.toLocaleDateString("en-IN",{weekday:"long"});
+    const when = x.days < 0 ? `${-x.days} day${x.days===-1?"":"s"} late` : x.days===0 ? "Today" : x.days===1 ? "Tomorrow"
+               : x.days < 7 ? wd : `${wd}, in ${x.days} days`;
+    const tm = x.time ? " at " + new Date(x.date+"T"+x.time).toLocaleTimeString("en-IN",{hour:"numeric",minute:"2-digit"}) : "";
+    return `<button type="button" class="db-up ${x.days<0?"late":x.days<=1?"soon":""}" ${x.bill_id?`data-up-bill="${x.bill_id}"`:`data-pact="open" data-id="${esc(x.note_id)}"`}>
+      <span class="db-day"><b>${d.getDate()}</b><i>${d.toLocaleDateString("en-IN",{month:"short"})}</i></span>
+      <span class="db-up-m"><b>${esc(x.kind==="bill" ? x.title+" bill" : x.title)}</b><span>${when}${tm}</span></span>
+      <span class="db-up-a">${x.amount?esc(inrFmt(x.amount)):""}</span></button>`; };
+  morph(host, `<div class="db-h">Coming up</div><div class="db-c">${items.length
+    ? show.map(row).join("") + (more>0?`<button type="button" class="db-more" data-pulse-nav="view:vReminders">${more} more</button>`:"")
+    : `<p class="db-none">Nothing dated in the next two weeks.</p>`}</div>`);
+}
+/* A newer note that changes an earlier one (agent evolve.py). Asked once, answered with a tap. */
+async function loadChanges(){
+  const host = $("chgSlot"); if (!host) return;
+  let r; try { r = await api("/changes"); } catch(e){ return; }
+  const x = (r.items||[])[0];                      // one at a time: it is a question, not a list
+  if (!x){ morph(host, ""); return; }
+  morph(host, `<div class="db-h">Changed your mind?${r.items.length>1?`<span>${r.items.length}</span>`:""}</div>
+    <div class="fu" data-chg-card="${x.id}"><div class="fu-i">
+      ${x.topic?`<div class="chg-top">${esc(x.topic)}</div>`:""}
+      <div class="chg-p">
+        <button type="button" class="chg-r was" data-pact="open" data-id="${esc(x.old_id)}"><i>${esc(askDate(x.old_at))}</i><b>${esc(x.before)}</b></button>
+        <button type="button" class="chg-r now" data-pact="open" data-id="${esc(x.new_id)}"><i>${esc(askDate(x.new_at))}</i><b>${esc(x.after)}</b></button>
       </div>
-      ${dRow("note","Notes captured", capTot, "", (capTot?"view:vNotes":""))}
-      ${dRow("target","Tasks completed", d.done_this_week??0, "", (d.done_this_week?"view:vActs?done=1":""))}
-    </div>`;
-  if ((p.top_tags_week||[]).length){
-    h += `<div class="sect">Top themes this week</div><div class="tags dsec" style="margin-top:0">`
-       + p.top_tags_week.map(t=>`<span class="tag">#${esc(t.tag)} <span style="opacity:.6">${t.c}</span></span>`).join("")
-       + `</div>`;
-  }
-  h += `<div class="sect">Calendar events</div><div id="pulseCal" class="dsec"><div class="spinner" style="margin:12px auto"></div></div>`;
-
-  h += `<div id="consolCard"></div>`;
-  // 6 ─ status footer: the vitals, for when you want them
-  h += `<div class="sect">Agent status</div><div class="dcard dsec">
-    ${dRow(alive?"pulse":"offline","Agent", alive?"live":esc(seen), alive?"":"warn", "")}
-    ${alive?dRow(thermal==="hot"?"flame":thermal==="warm"?"thermo":"snow","Temperature", t.soc_temp_c!=null?t.soc_temp_c+"°C · "+thermal:thermal, thermal==="hot"?"warn":"", ""):""}
-    ${alive&&t.avg_latency_s!=null?dRow("clock","Average per note", t.avg_latency_s+"s", "", ""):""}
-    ${dRow("queue","Queue", inflight?inflight:"clear", "", "")}
-    ${jb.retrying?dRow("retry","Waiting to retry", jb.retrying, "warn", ""):""}
-    ${ix?`<div class="drow" style="flex-direction:column;align-items:stretch;gap:7px">
-      <div style="display:flex;align-items:center;gap:12px"><div class="drow-i">${svgIcon("search",17)}</div>
-      <div class="drow-t">Search index</div><div class="drow-v">${ix.done}/${ix.total}</div></div>
-      <div class="dprog" role="progressbar" aria-valuemin="0" aria-valuemax="${ix.total}" aria-valuenow="${ix.done}" aria-label="Search index"><i style="width:${ix.total?Math.round(100*ix.done/ix.total):100}%"></i></div>
-      <div class="dmeta">${esc(ix.model)}${ix.done<ix.total?" · indexing in the background":""}</div>
-      ${(ix.waiting||[]).length?`<div class="dmeta">Still waiting: ${ix.waiting.map(w=>`<a href="#" data-pact="open" data-id="${esc(w.id)}">${esc(w.title)}</a>`).join(" · ")}</div>`:""}</div>`:""}
-  </div>`;
-  if (silent){
-    // Swap only what we own; keep the brief / calendar / consolidation cards the
-    // user is already looking at, and their scroll position.
-    // morph(): only the sections whose content changed are touched, so the screen doesn't flash and
-    // the scroll position stays put. The async slots keep what they already show.
-    const keep = ["briefSlot","fuSlot","pulseCal","consolCard"];
-    const _od = [...$("pulseBody").querySelectorAll("details")];
-    morph($("pulseBody"), h, {pre: frag=>{ [...frag.querySelectorAll("details")].forEach((d,i)=>{ if (_od[i] && _od[i].open) d.setAttribute("open",""); });
-      keep.forEach(id=>{
-      const o = $(id), n = frag.getElementById ? frag.getElementById(id) : frag.querySelector("#"+id);
-      if (o && n) n.innerHTML = o.innerHTML; }); }});
-    loadFollowups();
-    return;
-  }
-  $("pulseBody").innerHTML = h; $("pulseBody")._mh = null;
-  loadFollowups();
-  loadConsolidation();
-  loadBrief();
-  loadPulseCalendar();
+      <div class="fu-row"><button type="button" class="fu-go" data-chg-act="ok" data-chg-id="${x.id}">Yes</button>
+        <button type="button" class="db-btn txt" data-chg-act="dismiss" data-chg-id="${x.id}">Not a change</button></div>
+    </div></div>`);
+}
+async function chgAct(act, id){
+  try { await api(`/changes/${id}/${act}`, {method:"POST"}); }
+  catch(e){ toast("Couldn't save that","err"); return; }
+  toast(act==="ok" ? "Ask will go with the newer note" : "Okay, both notes stand", "ok",
+    {label:"Undo", fn: async ()=>{ await api(`/changes/${id}/undo`,{method:"POST"}).catch(()=>null); loadChanges(); }});
+  loadChanges();
+  if (S.cur && $("dSheet").classList.contains("on") && typeof refreshDetail === "function") refreshDetail();
 }
 // Keep an open dashboard honest: refresh when the agent reports something, and
 // on a slow timer while it's on screen (queue depth, temperature and "alive"
@@ -496,11 +551,10 @@ async function loadFollowups(){
     return;
   }
   const off = (L.disabled||[]).map(m=>_FU_OFF[m]).filter(Boolean);
-  morph(host, `<div class="fu">
-    <div class="fu-h"><span>Needs a decision</span><span class="fu-n">${items.length}</span></div>
+  morph(host, `<div class="db-h">Needs a decision${items.length>1?`<span>${items.length}</span>`:""}</div><div class="fu">
     ${items.map(f=>`<div class="fu-i" data-fu-id="${f.id}" data-fu-move="${esc(f.move)}">
       <div class="fu-t" data-pact="open" data-id="${esc(f.note_id)}">${esc(f.text)}</div>
-      <div class="fu-s">${esc(f.reason)}${f.note_title?" · "+esc(f.note_title):""}</div>
+      <div class="fu-s">${esc((f.reason||"").replace(" — ", ", "))}${f.note_title?`<br/>From “${esc(f.note_title)}”`:""}</div>
       ${f.step?`<div class="fu-step">Start with: <b>${esc(f.step)}</b></div>`:""}
       <div class="fu-row">
         ${/* A suggestion to drop is still a suggestion to DELETE work, so it
@@ -544,16 +598,19 @@ async function loadConsolidation(){
   const host = $("consolCard");
   if (!host) return;
   if (!offer || !offer.tag || (offer.note_count||0) < 4){ host.innerHTML = ""; return; }
-  host.innerHTML = `<div class="consol">
-    <div class="consol-h"><span class="drow-ic">${svgIcon("layers",18)}</span>
-      <span>A theme is emerging</span></div>
-    <div class="consol-b">You have <b>${offer.note_count}</b> notes tagged
-      <b>#${esc(offer.tag)}</b> this week. Want the agent to draft a single
-      consolidated summary that ties them together?</div>
-    <div class="consol-act">
-      <button class="consol-yes" id="consolYes">${svgIcon("sparkle",15)} Draft it</button>
-      <button class="consol-no" id="consolNo">Dismiss</button>
-    </div></div>`;
+  host.innerHTML = `<div class="db-c db-offer"><p>You wrote <b>${offer.note_count}</b> notes on <b>#${esc(offer.tag)}</b> this week.
+      Bring them together in one?</p>
+      <button type="button" class="db-btn" id="consolYes" data-tag="${esc(offer.tag)}">${svgIcon("sparkle",16)} Write it up</button>
+      <button type="button" class="db-btn txt" id="consolNo">Not now</button></div>`;
+}
+/* Write it up: the same Write from tags the person can use themselves, so the draft reads
+   the notes within the model's limits, shows its sources and can be saved. */
+async function consolWrite(tag){
+  api("/consolidation/accept",{method:"POST"}).catch(()=>{});
+  closeOverlays(); setReturn(false); switchView("vNotes");
+  S.askScope = {tags:[tag], match:"any"};
+  setAskKind("write"); setAskMode(true);
+  await askQuestion("", false, {tags:[tag], match:"any"});
 }
 async function showErrors(){
   let sheet = $("errSheet");
@@ -606,83 +663,45 @@ async function showErrors(){
   }
 }
 
-function renderBriefProse(text){
-  const t = String(text||"").trim();
-  // Strip a leading "Here is your daily brief:" style preamble — it's noise.
-  const cleaned = t.replace(/^here('?s| is) your daily brief[:\-—]?\s*/i, "");
-  // Split into sentences, then group ~2 per paragraph for readability.
-  const sentences = cleaned.match(/[^.!?]+[.!?]+(\s|$)|[^.!?]+$/g) || [cleaned];
-  const paras = [];
-  for (let i=0;i<sentences.length;i+=2){
-    paras.push(sentences.slice(i,i+2).join("").trim());
-  }
-  // Highlight an action sentence (contains prioritize/review/remember/need)
-  return paras.map(p=>{
-    const isFocus = /\b(prioritize|remember to|please review|needs? attention|don'?t forget)\b/i.test(p);
-    if (isFocus) return `<div style="display:flex;gap:9px;align-items:flex-start;
-      background:rgba(108,92,231,.07);border-left:3px solid var(--violet);border-radius:8px;
-      padding:10px 12px;margin:4px 0">
-      <span style="font-size:14px;line-height:1.4">🎯</span>
-      <div style="font-family:var(--fb);font-size:13.5px;line-height:1.6;color:var(--ink)">${esc(p)}</div></div>`;
-    return `<div style="font-family:var(--fb);font-size:14.5px;line-height:1.7;color:var(--ink);
-      margin-bottom:10px">${esc(p)}</div>`;
-  }).join("");
-}
 // Say why the brief is empty, because each reason has a different fix. The
 // old sentence ("once the agent has notes to reflect on") was shown to people
 // with hundreds of notes whose agent was simply not running.
 function briefEmptyWords(st){
   if (st && st.agent_alive === false)
-    return "The agent isn't running, so nothing has been written yet. Ask now and it will write one as soon as it's back.";
+    return "The agent is off. Ask now and it will read your recent notes as soon as it's back.";
   if (st && (st.total_notes||0) === 0)
-    return "Your brief is written from your notes. Add a few and it will have something to say.";
-  return "Nothing written yet. Generate one from your notes.";
+    return "Write a few notes and the model will tell you what connects them.";
+  return "The model on this phone can read your last few days of notes and tell you what connects them.";
+}
+/* Asked for a new thought: look for it every few seconds for up to three minutes, so the
+   person who asked sees it arrive instead of being told to come back. */
+let _brT = 0;
+async function briefWait(){
+  const was = ((await api("/brief").catch(()=>({}))).brief||{}).updated_at || "", until = Date.now() + 180000;
+  clearInterval(_brT);
+  _brT = setInterval(async ()=>{
+    const open = $("pulseSheet").classList.contains("on");
+    if (Date.now() > until || !open){ clearInterval(_brT); if (open) loadBrief(); return; }
+    const b = (await api("/brief").catch(()=>({}))).brief;
+    if (b && b.updated_at !== was){ clearInterval(_brT); loadBrief(); }
+  }, 4000);
 }
 async function loadBrief(){
   const slot = $("briefSlot"); if (!slot) return;
-  try {
-    const r = await api("/brief");
-    const b = r.brief;
-    if (!b || (!b.text && !b.greeting && !(b.bullets||[]).length)){
-      slot.innerHTML = `<div style="border-radius:16px;padding:16px 18px;margin-bottom:4px;
-        background:var(--prism-soft);border:1px dashed var(--line2);text-align:center">
-        <div class="empty-ic">${svgIcon("note",26)}</div>
-        <div style="font-family:var(--fb);font-size:14px;color:var(--ink2);line-height:1.6;margin-bottom:10px">
-          ${esc(briefEmptyWords(S.stats))}</div>
-        <button id="briefGen" class="ghost" style="background:var(--bg)">${svgIcon("sparkle",15)} ${S.stats && !S.stats.agent_alive ? "Ask for one" : "Generate now"}</button>
-      </div>`;
-      return;
-    }
-    const when = b.updated_at ? relTime(b.updated_at) : "";
-    let body = "";
-    if (b.greeting || b.focus || (b.bullets||[]).length){
-      if (b.greeting) body += `<div style="font-family:var(--fb);font-size:15px;line-height:1.6;
-        color:var(--ink);margin-bottom:${b.focus||b.bullets?.length?"12px":"0"}">${esc(b.greeting)}</div>`;
-      if (b.focus) body += `<div style="display:flex;gap:9px;align-items:flex-start;
-        background:rgba(108,92,231,.07);border-left:3px solid var(--violet);
-        border-radius:8px;padding:10px 12px;margin-bottom:${b.bullets?.length?"12px":"0"}">
-        <span style="font-size:14px;line-height:1.4">🎯</span>
-        <div style="font-family:var(--fb);font-size:13.5px;line-height:1.55;color:var(--ink)">${esc(b.focus)}</div></div>`;
-      if ((b.bullets||[]).length) body += `<div style="display:flex;flex-direction:column;gap:7px">`
-        + b.bullets.map(x=>`<div style="display:flex;gap:8px;align-items:flex-start">
-          <span style="color:var(--violet);font-weight:700;line-height:1.5">·</span>
-          <span style="font-family:var(--fb);font-size:13.5px;line-height:1.55;color:var(--ink2)">${esc(x)}</span></div>`).join("")
-        + `</div>`;
-    } else {
-      body = renderBriefProse(b.text);
-    }
-    slot.innerHTML = `<div style="border-radius:16px;padding:16px 18px;margin-bottom:4px;
-      background:var(--prism-soft, #f3f0fc);border:1px solid var(--line)">
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
-        <span class="drow-ic">${svgIcon("note",18)}</span>
-        <span style="font-family:var(--fm);font-size:12px;font-weight:500;
-          color:var(--violet);flex:1">Your daily brief</span>
-        <span style="font-family:var(--fm);font-size:12px;color:var(--mut);margin-right:8px;flex-shrink:0">${when}</span>
-        <button id="briefGen" class="brief-refresh" aria-label="Refresh brief">↻</button>
-      </div>
-      ${body}
-    </div>`;
-  } catch(e){ slot.innerHTML = ""; }
+  let b; try { b = (await api("/brief")).brief; } catch(e){ slot.innerHTML = ""; return; }
+  const v2 = b && b.v === 2;                    // older briefs listed dates and tasks in the model's words; those are facts now, below
+  const again = `<button type="button" id="briefGen" class="db-ic brief-refresh" aria-label="Think again" title="Think again">${svgIcon("retry",19)}</button>`;
+  if (v2 && b.thought){
+    slot.innerHTML = `<section class="db-th" aria-label="A thought from your notes"><p class="db-th-t">${esc(b.thought)}</p>
+      ${b.ask?`<button type="button" class="db-th-q" data-brief-ask="${esc(b.ask)}">${svgIcon("sparkle",17)}<span>${esc(b.ask)}</span></button>`:""}
+      <div class="db-th-f"><span>From your notes, ${esc(relTime(b.updated_at))==="now"?"just now":esc(relTime(b.updated_at))+" ago"}</span>${again}</div></section>`;
+    return;
+  }
+  const why = v2 && b.why === "quiet" ? "Nothing new in the last few days to think about."
+    : v2 && b.why === "unsure" ? "The model's last try didn't match your notes, so it isn't shown."
+    : v2 ? "" : briefEmptyWords(S.stats);
+  slot.innerHTML = `<section class="db-th quiet"><p>${esc(why)}</p>
+    <button type="button" id="briefGen" class="db-btn">${svgIcon("sparkle",16)} ${v2?"Try again":"Think about my notes"}</button></section>`;
 }
 // Uniform calendar date display. A resolved timestamp → "Jul 11, 2026 · 12:05 PM"
 // (or date-only when there's no time). An unresolved hint ("next Monday") →
@@ -755,60 +774,6 @@ function fmtEventDate(ev){
   }
   const h = (ev.datetime_hint||"").trim();
   return h ? h.charAt(0).toUpperCase()+h.slice(1) : "No date set";
-}
-// One calendar row.
-function calRow(ev){
-  return `<div class="cal-item" data-cal-note="${esc(ev.note_id)}" style="cursor:pointer;border:none;margin-bottom:0;background:none;border-bottom:1px solid var(--line);border-radius:0">
-      <span class="cal-i">${svgIcon("calendar",17)}</span>
-      <div style="flex:1"><div class="cal-t">${esc(ev.title)}</div>
-        <div class="cal-when">${esc(fmtEventDate(ev))}</div></div>
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--mut)" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
-    </div>`;
-}
-async function loadPulseCalendar(){
-  const slot = $("pulseCal"); if (!slot) return;
-  try {
-    let evs = (await api("/calendar-events")).events;
-    if (!evs.length){
-      slot.innerHTML = `<div style="font-family:var(--fm);font-size:12px;color:var(--mut);padding:10px 4px">No calendar events yet. Approve a note with a date and the agent creates one.</div>`;
-      return;
-    }
-    const today = new Date(); today.setHours(0,0,0,0);
-    const tomorrow = new Date(today); tomorrow.setDate(tomorrow.getDate()+1);
-    // Resolve, drop past (by date so a today-5pm task survives past 5pm), then
-    // bucket into Today / Tomorrow / Upcoming / Someday (undated).
-    const buckets = { today:[], tomorrow:[], upcoming:[], someday:[] };
-    evs.map(ev=>({ev, r:resolveEventDate(ev)}))
-      .filter(x=>{ if(!x.r) return true; const d=new Date(x.r.date); d.setHours(0,0,0,0); return d>=today; })
-      .forEach(x=>{
-        if (!x.r){ buckets.someday.push(x); return; }
-        const d = new Date(x.r.date); d.setHours(0,0,0,0);
-        if (d.getTime()===today.getTime()) buckets.today.push(x);
-        else if (d.getTime()===tomorrow.getTime()) buckets.tomorrow.push(x);
-        else buckets.upcoming.push(x);
-      });
-    // Ascending within each dated group (soonest next).
-    const asc = (a,b)=> a.r.date - b.r.date;
-    buckets.today.sort(asc); buckets.tomorrow.sort(asc); buckets.upcoming.sort(asc);
-
-    const total = buckets.today.length + buckets.tomorrow.length
-                + buckets.upcoming.length + buckets.someday.length;
-    if (!total){
-      slot.innerHTML = `<div style="font-family:var(--fm);font-size:12px;color:var(--mut);padding:10px 4px">No upcoming events. Approve a note with a future date and the agent creates one.</div>`;
-      return;
-    }
-    // Render only non-empty groups, each with a quiet header.
-    const section = (label, items) => items.length
-      ? `<div class="cal-grp-h">${label}</div><div class="dcard" style="padding:8px 12px;margin-bottom:12px">`
-        + items.map(x=>calRow(x.ev)).join("") + `</div>`
-      : "";
-    slot.innerHTML =
-        section("Today", buckets.today)
-      + section("Tomorrow", buckets.tomorrow)
-      + section("Upcoming", buckets.upcoming)
-      + section("Someday", buckets.someday)
-      + `<div style="font-family:var(--fm);font-size:12px;color:var(--mut);padding:2px 4px 4px">Tap to open the note · manage in Google Calendar</div>`;
-  } catch(e){ slot.innerHTML = ""; }
 }
 function dRow(icon, label, val, flag, nav){
   const tappable = nav ? ` data-pulse-nav="${nav}" role="button" tabindex="0" style="cursor:pointer"` : "";

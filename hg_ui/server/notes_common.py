@@ -3,6 +3,7 @@ import re
 
 import mediastore as _ms
 
+from .changes import for_note as _changes_for
 from .core import _ISO_TS, get_db
 
 
@@ -103,6 +104,7 @@ def _note_row(row) -> dict:
                          "title": _rel_label(r),
                          "updated": r["rel_updated"],
                          "score": round(r["score"], 3)} for r in rels],
+        "changes":     _changes_for(db, nid),
         "enrichment":  dict(enr) if enr else None,
         "user_title":  (row["user_title"] if "user_title" in row.keys() else "") or "",
     }
