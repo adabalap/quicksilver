@@ -102,6 +102,15 @@ class MedhaDown(RuntimeError):
     answering with an error. The auto engine falls back to the in-process model on this."""
 
 
+def _room(cap: int, prompt: str) -> int:
+    """The answer limit to send. Every limit here was set for English, and the same sentence in Telugu
+    takes over twice the tokens: 120 for a small JSON answer would end in the middle of it. Medha
+    before 0.34 computed the whole answer whatever it was asked, so nobody saw. More room costs
+    nothing when the model stops by itself."""
+    telugu = sum("\u0c00" <= c <= "\u0c7f" for c in prompt or "")
+    return cap if telugu < 12 else int(cap * 2.5)
+
+
 class MedhaEngine(InteractiveMixin, GemmaEngine):
     def __init__(self, cfg: dict | None = None):
         # Deliberately NOT calling GemmaEngine.__init__ (it loads a model file).
@@ -203,7 +212,7 @@ class MedhaEngine(InteractiveMixin, GemmaEngine):
         if sys_text:
             body["system"] = sys_text
         if cap:
-            body["max_tokens"] = int(cap)            # a real cap now: Medha stops generating at it
+            body["max_tokens"] = _room(int(cap), prompt)
         waited = 0.0
         while True:
             try:

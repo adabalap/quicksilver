@@ -84,6 +84,9 @@ STATE["seen"].clear(); e = MedhaEngine(dict(base))
 out = e._generate([], "count", cap=24)
 p, hd, body = STATE["seen"][-1]
 check(body.get("max_tokens") == 24 and len(out.split()) == 24, "/generate carries max_tokens and Medha honours it")
+from memos_daemon.medha_engine import _room
+check(_room(120, "Selling the Duster in January") == 120, "an English limit goes as it is")
+check(_room(120, "కారు జనవరిలో అమ్మేస్తున్నాను, broker తో మాట్లాడాను") == 300 and _room(120, "bought కారు cover") == 120, "with Telugu in the notes there is room for a Telugu answer; one word isn't enough")
 check(hd.get("X-Medha-Priority") == "batch", "default priority is batch")
 class Probe(MedhaEngine):
     def _generate(self, messages, prompt, cap=None): return MedhaEngine._generate(self, messages, prompt, cap)
