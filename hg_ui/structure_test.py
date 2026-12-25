@@ -60,7 +60,7 @@ check(not cyc, f"no import cycles between server modules: {cyc}")
 # 105 -> 107: /api/today, /api/changes and /api/changes/<id>/<act>; the two consolidation answers became one rule.
 # This number is a tripwire, not a fact about the design -- it is here so
 # that adding a route is a deliberate act. Bump it WITH the routes.
-check(len(list(qs.app.url_map.iter_rules())) == 107, f"the app serves 107 URL rules (got {len(list(qs.app.url_map.iter_rules()))})")
+check(len(list(qs.app.url_map.iter_rules())) == 110, f"the app serves 110 URL rules (got {len(list(qs.app.url_map.iter_rules()))})")
 
 # API_LEVEL (Python) and API_NEED (the page) are what let the page notice it is
 # newer than the running server and say "restart hg_ui" instead of letting an

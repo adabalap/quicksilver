@@ -1,6 +1,7 @@
 /* ═════════ Editor — isolated layer, never re-rendered externally ═════════ */
 const Ed = { open:false, mode:"new", noteId:null, timer:null, saved:"", aiMode:"on" };
 function openEditor(mode, note){
+  rcReset();
   Ed.open = true; Ed.mode = mode; Ed.noteId = note?.id||null;
   Ed.saved = note?.body||"";
   // Remember EXACTLY what we opened with. On close we compare against this to
@@ -92,7 +93,8 @@ async function edFlush(){
   if (Ed.mode === "new"){
     if (!v) return;                         // nothing to create yet
     let nn = null;
-    try { nn = await createNote(v, Ed.aiMode); }
+    // Quiet: the header says "Saved", and a banner here lay over the words being written.
+    try { nn = await createNote(v, Ed.aiMode, true); }
     catch(e){ nn = null; }
     if (nn && nn.id){
       Ed.mode = "edit"; Ed.noteId = nn.id; Ed.saved = v;
@@ -196,7 +198,7 @@ async function closeEditor(){
   }
   if (savedId && /\[\[[^\]]+\]\]/.test(v)) await syncBacklinks(savedId, v);
   const was = Ed.noteId;
-  Ed.open = false; Ed.noteId = null;
+  Ed.open = false; Ed.noteId = null; rcReset();
   $("edLayer").classList.remove("on"); $("edText").value = "";
   await refreshAll();
   if (S.cur && was===S.cur.id){

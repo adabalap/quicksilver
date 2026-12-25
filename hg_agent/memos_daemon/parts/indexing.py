@@ -26,7 +26,7 @@ class IndexingMixin:
             self.memos.set_embed_active({
                 "model": e.tag, "dim": e.dim,
                 "profile": {k: e.profile.get(k) for k in
-                            ("floor_search", "floor_ask", "margin", "z_min", "meaning")},
+                            ("floor_search", "floor_ask", "margin", "z_min", "meaning", "recall")},
             })
         except Exception as ex:
             log.warning(f"could not publish embed_active: {ex}")

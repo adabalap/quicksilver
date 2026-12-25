@@ -167,6 +167,11 @@ check("downloaded, but it crashes a test process: the old one stays, for good", 
 A.embedder.wanted = em.E5; crash["ok"] = True; A.rel = 0
 moved = A._maybe_wanted_embedder(); act = json.loads(db.execute("SELECT value FROM settings WHERE key='embed_active'").fetchone()[0])
 check("it runs: search moves to it and the app is told, cut-offs included", moved and A.embedder.tag == em.E5 + "/c1" == act["model"] and act["profile"]["meaning"] == [0.28, 0.22], act)
+check("…and from which score an older note may be shown while writing", act["profile"].get("recall") == [0.37, 0.28] and E.profile_for("all-MiniLM-L6-v2").get("recall") is None, act)
+from memos_daemon import evolve
+rc = sys.modules["server.recall"]
+check("the app and the agent agree on what a text is about", rc.STOP == evolve._STOP and rc.GENERIC == evolve._GENERIC and
+      all(rc.subject_words(t) == evolve.subject_words(t) for t in ("Selling the Duster on Saturday for 4 lakhs", "కారు జనవరిలో అమ్మేస్తున్నాను, FD 2027")))
 A._update_connections()
 check("related notes wait for the index (it would run the model on every note)", A._index_behind() and A.rel == 0)
 A._reindex_batch()
@@ -206,6 +211,12 @@ if em.ready(em.E5, E.model_folder(em.E5, cache)):
         s = json.load(open(out))["summary"]
         check(f"{suite}: right note in the first five for {s['recall@5']}% of questions, by language {s['by_lang_recall@5']}",
               s["recall@5"] >= first5 and s["abstain_at_retrieval"] >= noans and s["hidden_leaks"] == 0, s)
+    for part, need in (("notebook", 30),):
+        r = subprocess.run([sys.executable, "-m", "memos_daemon.evalkit.recall", "--config", os.path.join(TMP, "c.json"),
+                            "--suite", os.path.join(HERE, "memos_daemon", "evalkit", part + ".json")], cwd=HERE, capture_output=True, text=True, timeout=300).stdout
+        import re
+        w = re.search(r"whole drafts: right note (\d+) of (\d+), wrong note (\d+), shown though there is nothing (\d+)", r)
+        check(f"an older note while writing: right for {w and w[1]} of {w and w[2]} drafts, never a wrong one", w and int(w[1]) >= need and w[3] == w[4] == "0", r[-400:])
 else:
     print("  – skipped: the model is not in", cache)
 print(f"\n{P}/{P+F} passed" + ("  all green ✨" if not F else ""))
