@@ -10,7 +10,7 @@
   "page_size": 50,
   "long_note_threshold_words": 100,
   "correlation_enabled": true,
-  "correlation_corpus_size": 500,
+  "correlation_corpus_size": 2000,
   "cluster_threshold": 0.12,
   "related_top_n": 4,
   "todo_enabled": true,

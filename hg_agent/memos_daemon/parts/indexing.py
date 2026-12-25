@@ -238,18 +238,20 @@ class IndexingMixin:
                 log.info(f"  🔀 {new['id']} changes {old['id']}: {found['topic'] or found['after']}")
         return n
 
-    # A Medha built with an embedding model saves the phone a second one. "auto" chose once, at
-    # start-up, so an agent that started before Medha never moved to it.
+    # For an embed_model whose scores nobody measured (MiniLM, which reads no Telugu): a Medha with an
+    # embedding model is the better choice, also when it came up after the agent. A measured model,
+    # or one that is still being fetched, is never left like this (embeddings.make_embedder).
     UPGRADE_EVERY_S, UPGRADE_AFTER_S = 900, 3600
 
     def _maybe_upgrade_embedder(self, now: float | None = None) -> bool:
         """Move search to Medha's embedding model once Medha has been answering steadily for an hour.
         The index is then rebuilt in the background, a few notes at a time, like any model change."""
-        from ..embeddings import MedhaEmbedder
+        from ..embeddings import MedhaEmbedder, measured
         now = time.monotonic() if now is None else now
         if (self._backend != "quicksilver" or self.embedder is None or isinstance(self.embedder, MedhaEmbedder)
                 or str(self.cfg.get("embed_provider", "auto")).strip().lower() != "auto"
                 or str(self.cfg.get("embeddings_enabled", True)).lower() in ("false", "0", "no", "off")
+                or measured(self.embedder) or getattr(self.embedder, "wanted", "")
                 or now < getattr(self, "_emb_next", 0.0)):
             return False
         self._emb_next = now + self.UPGRADE_EVERY_S

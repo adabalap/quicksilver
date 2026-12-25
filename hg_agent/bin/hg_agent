@@ -89,27 +89,17 @@ case "${1:-}" in
     else echo "hg_agent not running"; fi
     ;;
   logs) tail -f "$LOG" ;;
-  calendar-auth)
-    # One-time Google Calendar authorization. Pass --headless on a device
-    # without a local browser (Termux/Android): it prints a URL to open on
-    # any device, then you paste the code back here.
-    shift
+  calendar-auth|relations|backfill-embeddings|medha-check|compare-search|brief-check|media-compare|\
+  medha_check|compare_search|brief_check|media_compare)
+    # Commands of the agent itself (memos_daemon/cli.py), with this phone's
+    # config and the daemon's own python:
+    #   calendar-auth        needs --headless on a phone: it prints a URL to open
+    #                        anywhere, then you paste the code back here
+    #   relations            note similarity scores against the active thresholds
+    #   backfill-embeddings  one-time and idempotent
+    #   compare-search       changes nothing; needs Medha 0.35.0 with its search model
     cd "$DIR"
-    exec "$PY" app.py --config "$CONFIG" calendar-auth "$@"
-    ;;
-  relations)
-    # Diagnostic: print pairwise note similarity scores against the active
-    # relationship thresholds, so connections can be tuned from real data.
-    shift
-    cd "$DIR"
-    exec "$PY" app.py --config "$CONFIG" relations "$@"
-    ;;
-  backfill-embeddings)
-    # Store embeddings for pre-existing notes so the corpus stops recomputing
-    # them and semantic search can rank them. One-time; idempotent.
-    shift
-    cd "$DIR"
-    exec "$PY" app.py --config "$CONFIG" backfill-embeddings "$@"
+    exec "$PY" app.py --config "$CONFIG" "$@"
     ;;
   probe)
     # Diagnostic: inspect the litert_lm API using the agent's OWN python (venv),
@@ -121,10 +111,14 @@ case "${1:-}" in
     echo "=== Session-focused probe ==="
     exec "$PY" bin/litert_probe2.py
     ;;
-  *) echo "Usage: hg_agent {start|stop|restart|status|logs|run|calendar-auth|relations|probe}"
-     echo "  calendar-auth [--headless]   authorize Google Calendar (use --headless on Android)"
+  *) echo "Usage: hg_agent {start|stop|restart|status|logs|run} or one of:"
+     echo "  medha-check                  test Medha: text, photos, voice, Telugu (--help for samples)"
+     echo "  compare-search               the agent's search model beside Medha's; changes nothing"
+     echo "  brief-check [--test]         why something is, or isn't, in Medha's brief"
+     echo "  media-compare                Medha's voice notes beside whisper's"
      echo "  relations [--top N]          diagnose note similarity scores vs thresholds"
      echo "  backfill-embeddings          store embeddings for notes that lack one"
+     echo "  calendar-auth [--headless]   authorize Google Calendar (use --headless on Android)"
      echo "  probe                        inspect litert_lm API (find the max-token setting)"
      exit 1 ;;
 esac

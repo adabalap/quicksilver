@@ -106,6 +106,36 @@ check("while Medha is down it isn't asked again and again (one look per 10 minut
 e = E.make_embedder(cfg(medha_url=DOWN, db_path=db_with_index("all-MiniLM-L6-v2")))
 check("an index built with the agent's own model stays with it when Medha is down", isinstance(e, E.Embedder))
 
+section("A model whose scores were measured is not left by itself")
+SEEN.clear(); MODE[0] = "ok"
+e = E.make_embedder(cfg(embed_model="multilingual-e5-small"))
+check("auto stays with it though Medha has an embedding model, and doesn't even ask", isinstance(e, E.Embedder) and e.model_name == "multilingual-e5-small" and not SEEN, (type(e).__name__, SEEN[:1]))
+e = E.make_embedder(cfg(embed_model="intfloat/multilingual-e5-small"))
+check("…also under its long name", isinstance(e, E.Embedder) and not SEEN)
+e = E.make_embedder(cfg(embed_model="multilingual-e5-small", embed_provider="medha"))
+check("a person who asks for Medha's gets it", isinstance(e, E.MedhaEmbedder) and e.available())
+e = E.make_embedder(cfg(embed_model="multilingual-e5-small", medha_url=DOWN, db_path=db_with_index("medha:embeddinggemma-2")))
+check("an index already built with Medha's stays with Medha", isinstance(e, E.MedhaEmbedder))
+e = E.make_embedder(cfg(embed_model="multilingual-e5-small", embed_provider="local", db_path=db_with_index("medha:embeddinggemma-2")))
+check("…until the person says local", isinstance(e, E.Embedder))
+e = E.make_embedder(cfg(embed_model="all-MiniLM-L6-v2"))
+check("a model nobody measured still gives way to Medha's", isinstance(e, E.MedhaEmbedder))
+check("measured() goes by the profile", E.measured("multilingual-e5-small") and not E.measured("all-MiniLM-L6-v2") and not E.measured("") and not E.measured(E.MedhaEmbedder(DOWN)))
+from memos_daemon.parts.indexing import IndexingMixin as _IM
+class _Up(_IM):
+    _backend = "quicksilver"
+    def __init__(self, emb): self.cfg, self.embedder, self.moved = cfg(), emb, []
+    def _use_embedder(self, new): self.moved.append(new.tag)
+def after_a_day(emb):
+    u = _Up(emb)
+    for h in range(0, 86400, 900): u._maybe_upgrade_embedder(1000.0 + h)
+    return u.moved
+_e5 = type("M", (), {"profile": E.profile_for("multilingual-e5-small/c1"), "wanted": ""})()
+_mini = lambda wanted: type("M", (), {"profile": E.profile_for("all-MiniLM-L6-v2"), "wanted": wanted})()
+check("nor does it move after an hour, or a day", after_a_day(_e5) == [])
+check("nor while the measured one is still being downloaded", after_a_day(_mini("multilingual-e5-small")) == [])
+check("(MiniLM alone does move)", len(after_a_day(_mini(""))) >= 1)
+
 section("Search through the agent's query sidecar")
 from memos_daemon.parts.indexing import IndexingMixin
 class A(IndexingMixin):

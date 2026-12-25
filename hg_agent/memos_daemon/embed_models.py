@@ -115,10 +115,8 @@ def telugu_share(text: str) -> float:
 
 class Centres:
     """The shared offsets of one model, for questions and for notes, in English and in Telugu."""
-    def __init__(self, name: str):
+    def __init__(self, d: dict):
         import numpy as np
-        with open(CENTRES, encoding="utf-8") as f:
-            d = json.load(f)[name]
         self.version = d["version"]
         self._full = {k: d[k]["telugu_share"] for k in ("query", "passage")}
         self._c = {k: {lang: np.asarray(d[k][lang], dtype=np.float32) for lang in ("en", "te")} for k in ("query", "passage")}
@@ -126,7 +124,8 @@ class Centres:
     @staticmethod
     def of(name: str):
         try:
-            return Centres(name)
+            with open(CENTRES, encoding="utf-8") as f:
+                return Centres(json.load(f)[name])
         except (OSError, KeyError):
             return None
 
@@ -142,3 +141,28 @@ class Centres:
             log.debug("embeddings: a text with nothing of its own")
             return np.asarray(vec, dtype=np.float32)
         return v / n
+
+
+_TAGS = ("home bank travel family work health shopping reading repair school money music garden food office friends "
+         "weather exam temple ideas").split()
+
+
+def _as_note(i: int, all_: list) -> str:
+    """Sentence i laid out as a note is indexed: title, tags, then two sentences."""
+    return "\n".join((" ".join(all_[i].rstrip(".").split()[:4]), f"{_TAGS[i % 20]} {_TAGS[(i * 7 + 3) % 20]}",
+                      f"{all_[i]} {all_[(i + 17) % len(all_)]}"))
+
+
+def offsets(encode, data: dict, version: str) -> dict:
+    """What Centres takes away, measured for one model: the average of everyday sentences that are the
+    same in English and Telugu (tools/calibration.json), as notes and as questions."""
+    import numpy as np
+    out = {"version": version}
+    for kind, key in (("passage", "notes"), ("query", "questions")):
+        texts = {lang: [p[n] for p in data[key]] for n, lang in enumerate(("en", "te"))}
+        if kind == "passage":
+            texts = {lang: [_as_note(i, t) for i in range(len(t))] for lang, t in texts.items()}
+        out[kind] = {"telugu_share": round(float(np.mean([telugu_share(t) for t in texts["te"]])), 3),
+                     **{lang: [round(float(x), 5) for x in np.mean([encode(t, kind=kind) for t in ts], axis=0)]
+                        for lang, ts in texts.items()}}
+    return out
