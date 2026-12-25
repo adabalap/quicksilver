@@ -237,7 +237,7 @@ check("'what's pending?' lists the open tasks at once, without the model", r["st
 check("…counted exactly: a ticked task, or one in both the text and the list, isn't counted again",
       r["answer"] == "4 things are still open, in 2 notes." and by["passport"]["open"] == ["Book the slot", "Get photos", "Print the form"], (r["answer"], by["passport"].get("open")))
 check("the same for 'what do I need to do this week', whenever the notes were written", ask("what do I need to do this week")["answer"] == r["answer"])
-check("…but 'pending from yesterday' is about yesterday's notes", ask("what's pending from yesterday")["answer"] == "Nothing is open in your notes.")
+check("…but 'pending from yesterday' is about yesterday's notes", ask("what's pending from yesterday")["answer"] == "Nothing is open in your notes from yesterday.")
 r2 = ask("what's pending?", intent="ask")
 row = c.execute("SELECT question, context_json FROM ask_requests WHERE id=?", (r2["request_id"],)).fetchone()
 check("'Ask about these' hands those notes, and what is open in them, to the model", r2["status"] == "pending" and "Still open: Ask Spinny for a quote" in row[1], row[1][:200])

@@ -352,6 +352,9 @@ class Embedder:
 # English-only, so Telugu and mixed notes ranked poorly in search and related
 # notes. Same interface as Embedder (available, encode, tag, dim, profile), so
 # the indexer, corpus and search sidecar use it unchanged.
+_said = {"why": ""}          # the last reason logged: each try is a new object, and the same line every 15 minutes says nothing
+
+
 class MedhaEmbedder:
     REPROBE_S = 600          # Medha down or without an embedding model: look again after this long
 
@@ -394,7 +397,7 @@ class MedhaEmbedder:
             self.tag = "medha:" + str(d.get("model") or "embedding")
             self._dim = len(vec)
             self.ok = True
-            self.why = ""
+            self.why = _said["why"] = ""
             log.info(f"  embeddings: using Medha ({self.tag}, {self._dim} dims)")
         except Exception as e:
             code = getattr(e, "code", None)
@@ -403,7 +406,10 @@ class MedhaEmbedder:
                         f"Medha is not reachable ({e})")
             # In "auto" mode make_embedder falls back to the built-in model, so it
             # blanks this note and says what happens instead.
-            log.info(f"  embeddings: {self.why}" + (f"; {self.on_miss}" if self.on_miss else ""))
+            line = self.why + (f"; {self.on_miss}" if self.on_miss else "")
+            if line != _said["why"]:
+                _said["why"] = line
+                log.info(f"  embeddings: {line}")
 
     def available(self) -> bool:
         if getattr(self, "_disabled", ""):
