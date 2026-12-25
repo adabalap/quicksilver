@@ -139,6 +139,11 @@ def cmd_brief_check(args, cfg):
             print(f"test failed: {e.status} {e.code} {e}")
 
 
+def cmd_compare_search(args, cfg):
+    from .evalkit.compare import run
+    sys.exit(run(cfg, args.out))
+
+
 def cmd_medha_check(args, cfg):
     """Pass/fail table for a Medha build: text, token cap, photos, sketches, voice (English and Telugu),
     and clean refusals. Photo/voice checks need sample files (--image, --sketch, --telugu-image,
@@ -527,6 +532,9 @@ def main():
                  ("--expect-te", "what the Telugu clip says (adds a similarity score)")):
         pm.add_argument(a, help=h)
     pm.set_defaults(func=cmd_medha_check)
+    pcs = sub.add_parser("compare-search", aliases=["compare_search"], help="the agent's search model beside Medha's, on made-up notes; changes nothing")
+    pcs.add_argument("--out", default=str(CONFIG_PATH.parent / "compare-search.json"), help="where the details go")
+    pcs.set_defaults(func=cmd_compare_search)
     pc = sub.add_parser("media_compare", aliases=["media-compare"], help="summary of the Medha vs whisper voice comparison log")
     pc.add_argument("--last", type=int, default=5, help="how many recent clips to show")
     pc.set_defaults(func=cmd_media_compare)
@@ -544,7 +552,9 @@ def main():
     pic = sub.add_parser("init-config"); pic.add_argument("--force", action="store_true"); pic.set_defaults(func=cmd_init_config)
     args = p.parse_args()
     cfg = load_config(getattr(args, "config", None))
-    setup_logging(cfg.get("log_file"))
+    # The daemon's stray output belongs in its log. A command's answer belongs on the
+    # screen, as it is: a table with a timestamp before every line can't be read on a phone.
+    setup_logging(cfg.get("log_file"), redirect_stdio=args.command in ("run", "enrich"))
     # Announce the active backend up front — this is the single most useful
     # line for diagnosing "why isn't the agent talking to my app".
     backend = cfg.get("backend", "quicksilver")

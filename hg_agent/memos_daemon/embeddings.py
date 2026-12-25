@@ -393,12 +393,12 @@ class Embedder:
 
 
 # ── Medha as the one embedding model on the phone ────────────────────────────
-# Medha already holds EmbeddingGemma for its own retrieval and serves it at
-# /v1/embeddings. Using it here means one embedding model on the phone instead
-# of two (MiniLM in this process as well), and a multilingual one: MiniLM is
-# English-only, so Telugu and mixed notes ranked poorly in search and related
-# notes. Same interface as Embedder (available, encode, tag, dim, profile), so
-# the indexer, corpus and search sidecar use it unchanged.
+# Medha 0.35.0 serves EmbeddingGemma 2 at /v1/embeddings. Using it here would mean
+# one search model on the phone for every app instead of one in each, at the
+# price of search needing Medha to run. Whether it also finds more is what
+# `hg_agent compare-search` measures. Same interface as Embedder (available,
+# encode, tag, dim, profile), so the indexer, corpus and search sidecar use it
+# unchanged.
 _said = {"why": ""}          # the last reason logged: each try is a new object, and the same line every 15 minutes says nothing
 
 
@@ -449,7 +449,8 @@ class MedhaEmbedder:
         except Exception as e:
             code = getattr(e, "code", None)
             self.why = ("Medha has no embedding model loaded" if code == 501 else
-                        "Medha rejected the token (set medha_token)" if code in (401, 403) else
+                        "Medha doesn't know this token (set medha_token)" if code == 401 else
+                        "Medha doesn't let the agent use its search model (in Medha: Apps, this agent, tick Knowledge)" if code == 403 else
                         f"Medha is not reachable ({e})")
             # In "auto" mode make_embedder falls back to the built-in model, so it
             # blanks this note and says what happens instead.
@@ -525,7 +526,7 @@ def make_embedder(cfg: dict, overrides: dict | None = None):
                Sticky: once the index was built with Medha, a Medha that is briefly down at
                start-up is waited for (keyword search meanwhile) rather than swapped for the
                local model, which would re-embed every note twice over.
-    To compare the two on this phone: python -m memos_daemon.evalkit.compare
+    To compare the two on this phone: hg_agent compare-search
     embeddings_enabled=false: no model at all (keyword-only), as before."""
     on = str(cfg.get("embeddings_enabled", True)).lower() not in ("false", "0", "no", "off")
     provider = str(cfg.get("embed_provider", "auto")).strip().lower()

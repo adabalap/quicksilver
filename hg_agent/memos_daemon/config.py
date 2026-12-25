@@ -342,7 +342,7 @@ DEFAULT_CONFIG = {
     "embeddings_enabled": True,       # false = no embedding model at all (saves memory and heat; search becomes keyword-only)
     # Where note embeddings come from. "auto": embed_model below, in this process, as long as its
     # scores were measured on notes (the default's were); it never moves to Medha's model by itself.
-    # "medha" uses Medha's: compare first with `python -m memos_daemon.evalkit.compare`.
+    # "medha" uses Medha's: compare first with `hg_agent compare-search`.
     "embed_provider": "auto",
     "embed_medha_timeout_s": 20,
     "embed_model": "multilingual-e5-small",
