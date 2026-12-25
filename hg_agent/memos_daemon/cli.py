@@ -290,7 +290,7 @@ def cmd_relations(args, cfg):
     thresholds. Use this to tune embed_related_threshold / embed_cluster_threshold
     from evidence rather than guesswork."""
     from .correlation import Corpus
-    from .embeddings import make_embedder
+    from .embeddings import cut, make_embedder
     from .qs_client import QuicksilverClient
 
     backend = cfg.get("backend", "quicksilver")
@@ -309,8 +309,8 @@ def cmd_relations(args, cfg):
             print(f"(embedder unavailable: {e})")
             embedder = None
     semantic = embedder is not None
-    rel_thr = cfg.get("embed_related_threshold", 0.45) if semantic else cfg.get("related_threshold", 0.12)
-    clu_thr = cfg.get("embed_cluster_threshold", 0.55) if semantic else cfg.get("cluster_threshold", 0.18)
+    rel_thr = cut(embedder, cfg, "embed_related_threshold") if semantic else cfg.get("related_threshold", 0.12)
+    clu_thr = cut(embedder, cfg, "embed_cluster_threshold") if semantic else cfg.get("cluster_threshold", 0.18)
 
     corpus = Corpus(embedder=embedder)
     meta = {}
@@ -329,8 +329,8 @@ def cmd_relations(args, cfg):
                                               for t in tags if str(t).strip()}}
 
     mode = "semantic (embeddings)" if semantic else "lexical (tf-idf)"
-    band = cfg.get("embed_confirm_band", 0.10) if semantic else 0.0
-    assist = cfg.get("embed_tag_assist", 0.20) if semantic else 0.0
+    band = cut(embedder, cfg, "embed_confirm_band") if semantic else 0.0
+    assist = cut(embedder, cfg, "embed_tag_assist") if semantic else 0.0
     print(f"\nmode: {mode}")
     print(f"model: {cfg.get('embed_model','') or '(lexical)'}")
     print(f"thresholds: related ≥ {rel_thr:.2f} · cluster ≥ {clu_thr:.2f}")

@@ -743,7 +743,7 @@ class QuicksilverClient:
         # two real deadlines can be worded alike. Both must hold.
         from .calendar_client import resolve_relative_date as _rrd
         from datetime import date as _date
-        from .embeddings import cosine as _cos
+        from .embeddings import cosine as _cos, cut as _cut
         _emb = getattr(self, "embedder", None)
         _emb_ok = _emb is not None and getattr(_emb, "available", lambda: False)()
         def _date_of(hint, resolved):
@@ -760,15 +760,14 @@ class QuicksilverClient:
             if not _emb_ok or not text:
                 return None
             if text not in _emb_cache:
-                try: _emb_cache[text] = _emb.encode(text) or None
+                try: _emb_cache[text] = _emb.encode(text, kind=(getattr(_emb, "profile", None) or {}).get("title_kind", "passage")) or None
                 except Exception: _emb_cache[text] = None
             return _emb_cache[text]
         # Similarity threshold for "same reminder, reworded". Titles are short,
         # so we want a fairly high bar to avoid merging distinct tasks. Reuses
         # the embedding cosine scale (~0.4–0.6 relates notes); 0.68 is stricter,
         # appropriate for near-paraphrase title matching. Configurable.
-        _sim_thr = float(self.cfg.get("reminder_dupe_similarity", 0.68)) \
-            if hasattr(self, "cfg") and isinstance(getattr(self, "cfg", None), dict) else 0.68
+        _sim_thr = _cut(_emb, self.cfg if isinstance(getattr(self, "cfg", None), dict) else None, "reminder_dupe_similarity")
 
         live_rem = []
         for r in db.execute(

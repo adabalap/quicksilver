@@ -449,7 +449,12 @@ class Gemma:
 class D(BriefSourceMixin):
     class memos:
         @staticmethod
-        def _db(): return db
+        def _db():                             # a connection per thread, as the real client has (qs_client._db):
+            t = threading.current_thread()     # the one the brief is ranked on must not share this test's
+            if t is threading.main_thread(): return db
+            if not hasattr(t, "_conn"):
+                t._conn = sqlite3.connect(os.path.join(tmp, "n.db"), timeout=30); t._conn.row_factory = sqlite3.Row
+            return t._conn
 
     class thermal:
         hot = False
@@ -465,9 +470,9 @@ class D(BriefSourceMixin):
 
 
 def settle(d):
-    for _ in range(100):
-        if not getattr(d, "_brief_ai_busy", False): return
-        import time; time.sleep(0.05)
+    """Until the background line is written AND the brief posted with it: the thread's end, not its flag."""
+    for t in threading.enumerate():
+        if t.name == "brief-ai": t.join(10)
 
 
 d = D(medha_brief_ai=False)

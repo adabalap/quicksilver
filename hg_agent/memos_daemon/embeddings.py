@@ -38,6 +38,7 @@ for _v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
 _os.environ.setdefault("JOBLIB_MULTIPROCESSING", "0")
 
 import math
+from . import embed_models as em
 from .logging_setup import log
 
 
@@ -58,6 +59,14 @@ from .logging_setup import log
 # The first matching substring wins. Unknown models get the conservative
 # "relative" gate, because an absolute floor for an unknown model is a guess.
 PROFILES = [
+    # multilingual-e5-small with its shared offsets taken away (embed_models.Centres): on MiniLM's
+    # scale again, so real floors work. Measured on evalkit/notebook.json.
+    (em.E5 + "/", {"query_prefix": "query: ", "passage_prefix": "passage: ",
+                   "floor_search": 0.26, "floor_ask": 0.15,
+                   "margin": None, "z_min": None, "meaning": [0.28, 0.22],
+                   "title_kind": "query",        # a reminder's title is as short as a question
+                   "cuts": {"embed_related_threshold": 0.36, "embed_cluster_threshold": 0.42, "embed_confirm_band": 0.06,
+                            "embed_tag_assist": 0.10, "reminder_dupe_similarity": 0.58}}),
     # Medha applies EmbeddingGemma's own query/document prompts itself (its
     # input_type field), so no prefixes here; relative gates, as for any model
     # whose score band was not measured on these notes.
@@ -80,6 +89,20 @@ PROFILES = [
 _DEFAULT_PROFILE = {"query_prefix": "", "passage_prefix": "",
                     "floor_search": None, "floor_ask": None,
                     "margin": 0.10, "z_min": 1.5}
+
+
+# How alike two notes must be, on MiniLM's scale: config.py's defaults. A model on another scale has
+# its own in its profile, used unless the person has set the key to something else.
+CUTS = {"embed_related_threshold": 0.45, "embed_cluster_threshold": 0.55, "embed_confirm_band": 0.10,
+        "embed_tag_assist": 0.20, "reminder_dupe_similarity": 0.68}
+
+
+def cut(embedder, cfg: dict | None, key: str) -> float:
+    chosen = (cfg or {}).get(key)
+    own = ((getattr(embedder, "profile", None) or {}).get("cuts") or {}).get(key)
+    if chosen is None or chosen == CUTS[key]:
+        chosen = CUTS[key] if own is None else own
+    return float(chosen)
 
 
 def profile_for(model_name: str, overrides: dict | None = None) -> dict:
@@ -160,16 +183,22 @@ def native_math_ok(onnx_model: str | None = None, code: str = CANARY, timeout: f
         return False, f"signal {sig} ({name})"
     return True, "ok" if r.returncode == 0 else f"exit {r.returncode} (not a crash)"
 
+def model_folder(name: str, cache_dir: str | None = None) -> str:
+    return _os.path.join(cache_dir or _os.path.expanduser("~/.cache/hg_embed"), "onnx", name.replace("/", "__"))
+
+
 class Embedder:
     def __init__(self, model_name: str = "", cache_dir: str = "",
                  fallback_model: str = "", overrides: dict | None = None,
-                 backend: str = "auto", onnx_dir: str = "", onnx_file: str = "model.onnx"):
+                 backend: str = "auto", onnx_dir: str = "", onnx_file: str = "model.onnx", calibrate: bool = True):
         self.backend = (backend or "auto").strip().lower()
         self.onnx_dir = (onnx_dir or "").strip()
         self.onnx_file = (onnx_file or "model.onnx").strip()
         self._kind = ""          # "onnx" | "st" once loaded
-        self.model_name = (model_name or "").strip()
-        self.fallback_model = (fallback_model or "").strip()
+        self.model_name = em.canonical(model_name)
+        self.fallback_model = em.canonical(fallback_model)
+        self.calibrate, self._centres = calibrate, None
+        self.wanted = ""         # the configured model, while another stands in until it is here (make_embedder)
         self.cache_dir = cache_dir or None
         self._overrides = overrides or {}
         self._model = None
@@ -207,8 +236,12 @@ class Embedder:
     def _onnx_files(self, name: str):
         """Folder holding model + tokenizer.json, downloading them once if needed."""
         import urllib.request
-        base = self.onnx_dir or _os.path.join(self.cache_dir or _os.path.expanduser("~/.cache/hg_embed"),
-                                              "onnx", name.replace("/", "__"))
+        base = self.onnx_dir or model_folder(name, self.cache_dir)
+        if name in em.MODELS and not self.onnx_dir:
+            if not em.ready(name, base):
+                log.info(f"  embeddings: downloading '{name}' (one time, about {em.MODELS[name]['mb']} MB)…")
+                em.fetch(name, base)
+            return _os.path.join(base, "model.onnx"), _os.path.join(base, "tokenizer.json")
         repo = name if "/" in name else f"sentence-transformers/{name}"
         want = [(self.onnx_file, f"onnx/{self.onnx_file}"), ("tokenizer.json", "tokenizer.json")]
         _os.makedirs(base, exist_ok=True)
@@ -251,12 +284,17 @@ class Embedder:
             so.inter_op_num_threads = 1
             sess = ort.InferenceSession(mpath, sess_options=so, providers=["CPUExecutionProvider"])
             self.onnx_model_path = mpath
-            self._onnx = {"np": np, "tok": tok, "sess": sess,
+            # A trimmed tokenizer numbers its pieces anew; pieces.json has the model's own numbers.
+            pj, pieces = _os.path.join(_os.path.dirname(tpath), "pieces.json"), None
+            if _os.path.exists(pj):
+                import json as _j
+                with open(pj, encoding="utf-8") as f:
+                    pieces = np.array(_j.load(f), dtype=np.int64)
+            self._onnx = {"np": np, "tok": tok, "sess": sess, "pieces": pieces,
                           "inputs": {i.name for i in sess.get_inputs()}}
             self._model, self._kind, self.ok = True, "onnx", True
             self._dim = int(self._onnx_run("dimension probe").shape[-1])
-            self.tag = name
-            self.profile = profile_for(name, self._overrides)
+            self._loaded_as(name)
             log.info(f"  embeddings: ready ({self._dim}-dim, '{name}', onnx — no PyTorch). "
                      "Relationships and search will use semantic similarity.")
             return True
@@ -270,6 +308,8 @@ class Embedder:
         np = o["np"]
         enc = o["tok"].encode(text)
         ids = np.array([enc.ids], dtype=np.int64)
+        if o.get("pieces") is not None:
+            ids = o["pieces"][ids]
         mask = np.array([enc.attention_mask], dtype=np.int64)
         feed = {"input_ids": ids, "attention_mask": mask}
         if "token_type_ids" in o["inputs"]:
@@ -281,6 +321,12 @@ class Embedder:
         n = float(np.linalg.norm(vec))
         return vec / n if n > 0 else vec
 
+    def _loaded_as(self, name: str):
+        """Name the vectors after what made them: the model, and the offsets taken away if any."""
+        self._centres = em.Centres.of(name) if self.calibrate else None
+        self.tag = f"{name}/{self._centres.version}" if self._centres else name
+        self.profile = profile_for(self.tag, self._overrides)
+
     def _load(self, name: str) -> bool:
         if self.backend in ("auto", "onnx") and self._load_onnx(name):
             return True
@@ -289,7 +335,7 @@ class Embedder:
         try:
             from sentence_transformers import SentenceTransformer
             log.info(f"  embeddings: loading '{name}' (first use)…")
-            model = SentenceTransformer(name, cache_folder=self.cache_dir)
+            model = SentenceTransformer(em.MODELS.get(name, {}).get("torch", name), cache_folder=self.cache_dir)
             # Method was renamed get_sentence_embedding_dimension →
             # get_embedding_dimension in newer sentence-transformers. Prefer the
             # new name, fall back to the old for older installs.
@@ -298,8 +344,7 @@ class Embedder:
             else:
                 dim = int(model.get_sentence_embedding_dimension())
             self._model, self._dim, self.ok, self._kind = model, dim, True, "st"
-            self.tag = name
-            self.profile = profile_for(name, self._overrides)
+            self._loaded_as(name)
             log.info(f"  embeddings: ready ({dim}-dim, '{name}'). Relationships "
                      "and search will use semantic similarity.")
             return True
@@ -336,9 +381,10 @@ class Embedder:
             return None
         try:
             pre = self.profile.get("query_prefix" if kind == "query" else "passage_prefix", "")
-            if self._kind == "onnx":
-                return [float(x) for x in self._onnx_run(pre + text)]
-            vec = self._model.encode(pre + text, normalize_embeddings=True)
+            vec = self._onnx_run(pre + text) if self._kind == "onnx" else \
+                self._model.encode(pre + text, normalize_embeddings=True)
+            if self._centres is not None:
+                vec = self._centres.apply(vec, text, kind)
             return [float(x) for x in vec]
         except Exception as e:
             log.debug(f"embeddings: encode failed: {e}")
@@ -449,22 +495,40 @@ def _index_model(db_path: str) -> str:
         return ""
 
 
+def _on_disk(name: str, cache_dir: str | None) -> bool:
+    d = model_folder(name, cache_dir)
+    return all(_os.path.exists(_os.path.join(d, f)) for f in ("model.onnx", "tokenizer.json"))
+
+
+def local_embedder(cfg: dict, overrides: dict | None = None, name: str | None = None) -> Embedder:
+    """embed_model (or `name`, alone) in this process."""
+    return Embedder(name or cfg.get("embed_model", ""), cfg.get("embed_cache_dir", ""),
+                    fallback_model="" if name else cfg.get("embed_model_fallback", ""),
+                    backend=cfg.get("embed_backend", "auto"), onnx_dir=cfg.get("embed_onnx_dir", ""), overrides=overrides)
+
+
 def make_embedder(cfg: dict, overrides: dict | None = None):
     """The embedder this run uses. embed_provider:
-      "local"  MiniLM (or embed_model) in this process, as before.
+      "local"  embed_model in this process.
       "medha"  Medha's /v1/embeddings only.
       "auto"   Medha when it answers with an embedding model, else local. Sticky:
                once the index was built with Medha, a Medha that is briefly down
                at start-up is waited for (keyword search meanwhile) rather than
-               swapped for MiniLM, which would re-embed every note twice over.
+               swapped for the local model, which would re-embed every note twice over.
     embeddings_enabled=false: no model at all (keyword-only), as before."""
     on = str(cfg.get("embeddings_enabled", True)).lower() not in ("false", "0", "no", "off")
     provider = str(cfg.get("embed_provider", "auto")).strip().lower()
 
     def local():
-        return Embedder(cfg.get("embed_model", "") if on else "", cfg.get("embed_cache_dir", ""),
-                        fallback_model=cfg.get("embed_model_fallback", ""), backend=cfg.get("embed_backend", "auto"),
-                        onnx_dir=cfg.get("embed_onnx_dir", ""), overrides=overrides)
+        e = local_embedder(cfg, overrides) if on else Embedder("")
+        want, spare = e.model_name, e.fallback_model
+        if want in em.MODELS and e.backend != "sentence-transformers" and not e.onnx_dir and spare \
+                and not em.ready(want, model_folder(want, e.cache_dir)) and _on_disk(spare, e.cache_dir):
+            # Not downloaded yet: go on with the one that is, so search doesn't wait for 135 MB.
+            # The daemon fetches the other in the background and moves over (_maybe_wanted_embedder).
+            e = local_embedder(cfg, overrides, spare)
+            e.wanted = want
+        return e
     if not on or provider == "local":
         return local()
     m = MedhaEmbedder(cfg.get("medha_url", ""), cfg.get("medha_token", ""),

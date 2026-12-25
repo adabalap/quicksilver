@@ -272,7 +272,7 @@ def _whole_answer(db, pending: bool, since: str, until: str) -> tuple:
         answer = answer[:-1] + f". The {MAX_FIND_NOTES} newest:"
     return answer, list(judged), judged
 
-def _judge(db, qp: dict, ids: list, rinfo: dict, intent: str, standout=None) -> dict:
+def _judge(db, qp: dict, ids: list, rinfo: dict, intent: str, standout=None, meaning=None) -> dict:
     """{id: {level, terms, snippet, open?}} for the notes worth showing, best first.
 
     Level comes from what the note contains (askq.level), not from its rank, so
@@ -280,7 +280,7 @@ def _judge(db, qp: dict, ids: list, rinfo: dict, intent: str, standout=None) -> 
     decision, newest first within a level; for pending, each note's open items."""
     groups = qp["groups"]
     if standout:                      # (mean, sd) of the whole notebook's meaning scores
-        standout = standout[0] + (3.0 if qp.get("known") == 0 else 1.5) * standout[1]
+        standout = standout[0] + (2.5 if meaning else 3.0 if qp.get("known") == 0 else 1.5) * standout[1]
     rows = {}
     for nid in ids:
         r = db.execute("SELECT id, body, created_at FROM notes WHERE id=? AND COALESCE(hidden,0)=0", (nid,)).fetchone()
@@ -306,7 +306,7 @@ def _judge(db, qp: dict, ids: list, rinfo: dict, intent: str, standout=None) -> 
     out = []
     for pos, (nid, v) in enumerate(rows.items()):
         ri = rinfo.get(nid) or {}
-        lv = askq.level(v["hit"], v["total"], ri.get("src", "kw"), ri.get("score"), ri.get("sim"), kw_best, any_kw, standout)
+        lv = askq.level(v["hit"], v["total"], ri.get("src", "kw"), ri.get("score"), ri.get("sim"), kw_best, any_kw, standout, meaning)
         if lv == "weak":
             continue
         out.append((nid, lv, pos, v))
@@ -449,14 +449,14 @@ def ask_notes():
         # asked things, and isn't closer in meaning than the ones that do, is
         # not a match, and is neither shown nor handed to the model.
         judged = _judge(db, qp, [i for i in ranked_ids if i not in carried][:MAX_FIND_NOTES * 2], rinfo, intent,
-                        ret.get("standout"))
+                        ret.get("standout"), ret.get("meaning"))
         ranked_ids = list(judged)
         if not judged and not carried and lo and hi and not whole:
             # Nothing on this from then. The person may have the date wrong: look at the whole
             # notebook, and say so (below, and to the model) rather than stop at "nothing".
             ret = _retrieve(db, search_text if search_text else None, kw, "ask", "", [])
             rinfo = ret["info"]
-            judged = _judge(db, qp, ret["ids"][:MAX_FIND_NOTES * 2], rinfo, intent, ret.get("standout"))
+            judged = _judge(db, qp, ret["ids"][:MAX_FIND_NOTES * 2], rinfo, intent, ret.get("standout"), ret.get("meaning"))
             ranked_ids, elsewhere = list(judged), bool(judged)
     top_ids = carried + [i for i in ranked_ids if i not in carried]
     top_ids = top_ids[:(MAX_WRITE_EXCERPTS if mode == "write" else MAX_FIND_NOTES if intent == "find" else

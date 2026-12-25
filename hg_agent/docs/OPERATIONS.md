@@ -149,19 +149,17 @@ anchors, so a reset is safe — it won't redo finished work.
 | Calendar events from notes | set `calendar_enabled: true` + configure gcal |
 | Less aggressive thermal pausing | raise `thermal_hot_celsius` (carefully) |
 
+**The search model.** Search by meaning runs in the agent on ONNX Runtime (no PyTorch). `embed_model`,
+multilingual-e5-small, is fetched once in the background; all-MiniLM-L6-v2 works until then. Look for
+"search moves to 'multilingual-e5-small" in the log. "could not be downloaded" is retried every 15
+minutes. To go back, set `"embed_model": "all-MiniLM-L6-v2"` and restart; the notes are re-indexed.
+
 ---
 
 ## Future toggles (known, not yet enabled by default)
 
 These are deliberately off pending the data-collection phase:
 
-- **Semantic embeddings.** `embed_model` defaults to `all-MiniLM-L6-v2`, but it
-  only activates if `sentence-transformers` is installed. On a RAM-limited phone,
-  that pulls in PyTorch (~1–2GB) — weigh it against the value of meaning-based
-  grouping. Lighter alternatives (ONNX runtime, or reusing the Gemma stack to
-  produce embeddings) are designed-for but not yet wired; the `Embedder`
-  interface is the seam they'll drop into. Until then the agent runs lexical and
-  says so at startup.
 - **Google Calendar.** Off until `gcal_token` is configured.
 - **Shared inference service.** The long-term plan: one resident model behind a
   local endpoint serving this agent and future ones — the right home for an

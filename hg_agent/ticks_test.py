@@ -305,8 +305,8 @@ section("the main-loop tick calls the jobs it should")
 src = open(os.path.join(HERE, "memos_daemon", "parts", "sources.py"), encoding="utf-8").read()
 called = [m for m in ("_maybe_daily_brief", "_maybe_weekly_digest", "_maybe_find_duplicates", "_maybe_consolidation",
                       "_maybe_followups", "_process_calendar_deletions", "_reindex_batch",
-                      "_about_batch", "_changes_batch", "_maybe_upgrade_embedder") if m + "()" in src]
-check("every scheduled job above is called from the tick", len(called) == 10, str(called))
+                      "_about_batch", "_changes_batch", "_maybe_wanted_embedder", "_maybe_upgrade_embedder") if m + "()" in src]
+check("every scheduled job above is called from the tick", len(called) == 11, str(called))
 
 shutil.rmtree(tmp, ignore_errors=True)
 print(f"\n{G if not _bad else R}{_ok} passed, {_bad} failed{X}")

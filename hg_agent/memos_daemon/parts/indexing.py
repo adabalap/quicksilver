@@ -26,7 +26,7 @@ class IndexingMixin:
             self.memos.set_embed_active({
                 "model": e.tag, "dim": e.dim,
                 "profile": {k: e.profile.get(k) for k in
-                            ("floor_search", "floor_ask", "margin", "z_min")},
+                            ("floor_search", "floor_ask", "margin", "z_min", "meaning")},
             })
         except Exception as ex:
             log.warning(f"could not publish embed_active: {ex}")
@@ -85,6 +85,9 @@ class IndexingMixin:
         the phone. Yields to the thermal guard and to real work in the queue."""
         if not (self._backend == "quicksilver" and self.embedder and self.embedder.available()):
             return 0
+        behind = self._index_behind()
+        if behind:                                 # a new model: search by meaning is waiting for this
+            max_seconds, limit = max(max_seconds, 45.0), max(limit, 5000)
         done, t0 = 0, time.time()
         for nid in self.memos.notes_needing_index(limit):
             if not self.running or time.time() - t0 > max_seconds:
@@ -109,7 +112,67 @@ class IndexingMixin:
         if done:
             p = self.memos.index_progress()
             log.info(f"  🔎 indexed {done} note(s) — {p['done']}/{p['total']} on '{p['model']}'")
+        if behind and not self.memos.notes_needing_index(1):
+            self._index_catching_up = False
+            self._corpus_cache, self._corpus_dirty = None, True
+            self._update_connections()             # once, with every note on the new model
         return done
+
+    def _index_behind(self) -> bool:
+        """Most notes still have the last model's vectors (a new model, a first import). Related notes
+        wait for the index then: working them out now would run the model on every note, twice."""
+        if getattr(self, "_index_catching_up", None) is None:
+            self._index_catching_up = False
+            if getattr(self, "_backend", "") == "quicksilver" and getattr(self, "embedder", None) and self.embedder.available():
+                p = self.memos.index_progress()
+                self._index_catching_up = p["total"] > 20 and p["done"] < 0.8 * p["total"]
+        return self._index_catching_up
+
+    def _use_embedder(self, new) -> None:
+        """Move search to another model. Each note is found by its words until its turn comes."""
+        self.embedder = self.memos.embedder = new
+        self._corpus_cache, self._corpus_dirty, self._index_catching_up = None, True, None
+        self._publish_embed_active()
+        self._start_embed_sidecar()                # no-op when it is already running
+
+    def _maybe_wanted_embedder(self) -> bool:
+        """embed_model wasn't on the phone at start-up, so another stands in (make_embedder). Fetch it
+        in the background, try it in a throwaway process, then move over."""
+        from .. import embed_models as em
+        from ..embeddings import local_embedder, model_folder, native_math_ok
+        want = getattr(self.embedder, "wanted", "") if self.embedder is not None else ""
+        if self._backend != "quicksilver" or not want:
+            return False
+        folder, st = model_folder(want, self.embedder.cache_dir), self.__dict__.setdefault("_fetching", {"at": 0.0, "said": ""})
+        if not em.ready(want, folder):
+            if (st.get("thread") and st["thread"].is_alive()) or time.monotonic() < st["at"]:
+                return False
+            st["at"] = time.monotonic() + self.UPGRADE_EVERY_S
+
+            def get():
+                try:
+                    em.fetch(want, folder, stop=lambda: not self.running)
+                    log.info(f"  🔎 '{want}' is downloaded; search moves to it in a minute")
+                    st["at"] = 0.0
+                except Exception as e:
+                    if str(e) != st["said"]:       # the same reason every 15 minutes says nothing new
+                        st["said"] = str(e)
+                        log.warning(f"  🔎 '{want}' could not be downloaded ({e}); trying again every 15 minutes, "
+                                    f"'{self.embedder.tag}' until then")
+            if not st["said"]:
+                log.info(f"  🔎 downloading '{want}' in the background, once (about {em.MODELS[want]['mb']} MB)")
+            st["thread"] = threading.Thread(target=get, name="embed-fetch", daemon=True)
+            st["thread"].start()
+            return False
+        new = local_embedder(self.cfg, self.embedder._overrides, want)
+        ok, why = (False, "it did not load") if not new.available() else native_math_ok(getattr(new, "onnx_model_path", None))
+        if not ok:
+            self.embedder.wanted = ""              # not again in this run
+            log.warning(f"  🔎 '{want}' does not run here ({why}); staying with '{self.embedder.tag}'")
+            return False
+        log.info(f"  🔎 search moves to '{new.tag}', which reads Telugu and English; notes are re-indexed in the background")
+        self._use_embedder(new)
+        return True
 
     def _background_ok(self) -> bool:
         """Is this a good moment for work nobody is waiting for? Not while something is queued, not on
@@ -163,8 +226,8 @@ class IndexingMixin:
                 log.info(f"  🔀 {new['id']} changes {old['id']}: {found['topic'] or found['after']}")
         return n
 
-    # Medha's own embedding model reads Telugu; the built-in MiniLM is English-only. "auto" chose
-    # once, at start-up, so an agent that started before Medha stayed on MiniLM until its next restart.
+    # A Medha built with an embedding model saves the phone a second one. "auto" chose once, at
+    # start-up, so an agent that started before Medha never moved to it.
     UPGRADE_EVERY_S, UPGRADE_AFTER_S = 900, 3600
 
     def _maybe_upgrade_embedder(self, now: float | None = None) -> bool:
@@ -189,11 +252,7 @@ class IndexingMixin:
         if now - since < self.UPGRADE_AFTER_S:
             return False
         log.info(f"  🔎 Medha has been up for an hour: search moves to its model ({m.tag}), which reads Telugu too")
-        self.embedder = m
-        self.memos.embedder = m
-        self._corpus_cache, self._corpus_dirty = None, True
-        self._publish_embed_active()
-        self._start_embed_sidecar()        # no-op when it is already running
+        self._use_embedder(m)
         return True
 
     def _waiting_for_medha(self) -> bool:

@@ -182,8 +182,12 @@ class SourcesMixin:
                 except Exception as e:
                     log.debug(f"calendar deletions skipped: {e}")
                 try:
+                    self._maybe_wanted_embedder()  # embed_model, once it is downloaded: before the index,
+                except Exception as e:             # so the notes start moving to it in this same minute
+                    log.debug(f"embedder switch skipped: {e}")
+                try:
                     self._reindex_batch()          # passage index catch-up (bounded, thermal-aware)
-                    self._maybe_upgrade_embedder() # Medha's multilingual model, once it is steadily there
+                    self._maybe_upgrade_embedder() # Medha's own model, once it is steadily there
                     self._about_batch()            # search words for a few notes (bounded, yields)
                     self._changes_batch()          # does a new note change an earlier one? (bounded, yields)
                     # Pruning removes jobs days old: hourly is plenty, and minutely was

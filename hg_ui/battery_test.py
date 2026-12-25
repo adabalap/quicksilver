@@ -85,6 +85,19 @@ s._qcache[(os.environ["HG_EMBED_URL"], "old query")] = (time.monotonic() - s._QC
 EMBEDS.clear(); cl.get("/api/search?q=old+query")
 check("an expired entry is fetched again", EMBEDS == ["old query"], str(EMBEDS))
 
+_db = sqlite3.connect(os.environ["QS_DB"])
+def _active(m): _db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('embed_active', ?)", (json.dumps({"model": m, "dim": 1}),)); _db.commit()
+_was = _db.execute("SELECT value FROM settings WHERE key='embed_active'").fetchone()
+s._qcache[(os.environ["HG_EMBED_URL"], "same question")] = (time.monotonic(), {"embedding": [1], "model": "old model", "dim": 1})
+_active("new model"); EMBEDS.clear(); cl.get("/api/search?q=same+question")
+check("search moved to another model: a question asked just before is asked again, not left to its words for 15 minutes", EMBEDS == ["same question"], str(EMBEDS))
+s._qcache[(os.environ["HG_EMBED_URL"], "same question")] = (time.monotonic(), {"embedding": [1], "model": "new model", "dim": 1})
+EMBEDS.clear(); cl.get("/api/search?q=same+question")
+check("…and only then", EMBEDS == [], str(EMBEDS))
+_db.execute("DELETE FROM settings WHERE key='embed_active'")
+if _was: _db.execute("INSERT INTO settings (key, value) VALUES ('embed_active', ?)", _was)
+_db.commit()
+
 print("\n▸ Less to send over the phone's link")
 import gzip as _gz
 for i in range(60):
