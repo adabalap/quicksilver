@@ -508,14 +508,24 @@ def local_embedder(cfg: dict, overrides: dict | None = None, name: str | None = 
                     backend=cfg.get("embed_backend", "auto"), onnx_dir=cfg.get("embed_onnx_dir", ""), overrides=overrides)
 
 
+def measured(name_or_embedder) -> bool:
+    """Were this model's scores measured on notes like these (a profile with "meaning")? Ask, links,
+    reminders and the older note shown while writing all go by such scores."""
+    prof = getattr(name_or_embedder, "profile", None)
+    return bool((prof if prof is not None else profile_for(em.canonical(name_or_embedder or "") + "/")).get("meaning"))
+
+
 def make_embedder(cfg: dict, overrides: dict | None = None):
     """The embedder this run uses. embed_provider:
       "local"  embed_model in this process.
       "medha"  Medha's /v1/embeddings only.
-      "auto"   Medha when it answers with an embedding model, else local. Sticky:
-               once the index was built with Medha, a Medha that is briefly down
-               at start-up is waited for (keyword search meanwhile) rather than
-               swapped for the local model, which would re-embed every note twice over.
+      "auto"   embed_model, when its scores were measured (the default is): it never leaves such a
+               model for Medha's by itself, because that re-indexes every note onto scores nobody
+               has checked. With another embed_model: Medha's when it answers with one, else local.
+               Sticky: once the index was built with Medha, a Medha that is briefly down at
+               start-up is waited for (keyword search meanwhile) rather than swapped for the
+               local model, which would re-embed every note twice over.
+    To compare the two on this phone: python -m memos_daemon.evalkit.compare
     embeddings_enabled=false: no model at all (keyword-only), as before."""
     on = str(cfg.get("embeddings_enabled", True)).lower() not in ("false", "0", "no", "off")
     provider = str(cfg.get("embed_provider", "auto")).strip().lower()
@@ -532,13 +542,16 @@ def make_embedder(cfg: dict, overrides: dict | None = None):
         return e
     if not on or provider == "local":
         return local()
+    on_medha = _index_model(cfg.get("db_path", "")).startswith("medha:")
+    if provider != "medha" and measured(cfg.get("embed_model", "")) and not on_medha:
+        return local()
     m = MedhaEmbedder(cfg.get("medha_url", ""), cfg.get("medha_token", ""),
                       timeout=float(cfg.get("embed_medha_timeout_s", 20)), overrides=overrides)
     if provider != "medha":
         m.on_miss = ""
     if provider == "medha" or m.available():
         return m
-    if _index_model(cfg.get("db_path", "")).startswith("medha:"):
+    if on_medha:
         log.info("  embeddings: the index was built with Medha; waiting for it rather than switching models"
                  " (keyword search until it is back)")
         return m

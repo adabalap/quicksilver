@@ -340,9 +340,9 @@ DEFAULT_CONFIG = {
     # back to lexical similarity automatically — it never breaks. Set to "" to
     # force lexical. embed_cache_dir is an optional local cache/download folder.
     "embeddings_enabled": True,       # false = no embedding model at all (saves memory and heat; search becomes keyword-only)
-    # Where note embeddings come from. "auto": Medha's embedding model when it has
-    # one (multilingual, and the phone keeps one model instead of two), else
-    # embed_model below in this process. "medha" or "local" force one.
+    # Where note embeddings come from. "auto": embed_model below, in this process, as long as its
+    # scores were measured on notes (the default's were); it never moves to Medha's model by itself.
+    # "medha" uses Medha's: compare first with `python -m memos_daemon.evalkit.compare`.
     "embed_provider": "auto",
     "embed_medha_timeout_s": 20,
     "embed_model": "multilingual-e5-small",
