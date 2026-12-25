@@ -24,7 +24,7 @@ function rcText(ta){
   while (a > 0 && v.slice(a, b).trim().split(/\s+/).length < 8){
     const p = v.lastIndexOf("\n\n", a - 3); a = p < 0 ? 0 : p + 2;
   }
-  return v.slice(a, b).trim().slice(-600);
+  return v.slice(a, b).replace(MK.CHIP, "").trim().slice(-600);
 }
 const rcWords = t => new Set(t.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean));
 
@@ -89,7 +89,7 @@ async function rcOpen(){
   $("pkDate").textContent = "Older note, " + rcDate(n.at);
   $("pkBody").innerHTML = `<h2 class="pk-t">${esc(n.title)}</h2>
     ${n.passage ? `<div class="pk-part"><div class="pk-lbl">The part that fits</div>${mdLite(n.passage)}</div>` : ""}
-    <div class="ntext">${mdLite(full.body || "")}</div>`;
+    <div class="ntext">${mdLite(full.body || "", full.attachments)}</div>`;
   $("pkBody").scrollTop = 0; $("peekSheet").classList.add("on");
 }
 function rcClosePeek(){

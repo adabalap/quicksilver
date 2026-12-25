@@ -2,7 +2,7 @@
 
 > **Running on a phone?** Run hg_agent as a supervised service (survives closing the terminal, restarts on crash, starts at boot): see [`ops/termux/README.md`](../ops/termux/README.md).
 
-Version **1.9.1**. A small Python daemon that reads your notes in the Quicksilver (hg_ui) database and quietly adds what
+Version **1.10.0**. A small Python daemon that reads your notes in the Quicksilver (hg_ui) database and quietly adds what
 makes them useful: a title, tags, a summary, links to related notes, the tasks and dates buried in the text, a cleaned-up
 rewrite of short prose, and text pulled out of photos and voice notes. It answers questions about your notes, writes longer
 pieces from them, reads bills from your messages, and keeps Medha's Now brief and notifications in step with what needs you.
@@ -269,6 +269,7 @@ python tools/gen_config_doc.py --check      # every setting is documented and th
 | **1.6.4** | Medha's Now brief holds a slot for the best dated reminder and the longest-waiting task, so a run of bills no longer pushes them out |
 | **1.6.5** | The Now brief lists up to 12 rows (`medha_brief_max_items`), up to 5 actions and 5 undated reminders, each opening its own note; "+N more" appears only beyond that |
 | **1.6.6** | Every item in the Now brief is its own row that opens its note (up to 50, 25 actions, 20 undated reminders); if Medha trims a long list the agent posts what it accepts plus one "+N more" row |
+| **1.10.0** | Colours and drawings in a note (hg_ui 1.10.0): the agent still reads and writes words only, and they move along with their words when it tidies a note, as they are at the moment you accept it. A note that is only a drawing no longer appears as an empty line in the morning brief or in Revisit, and a voice memo in it becomes its text. |
 | **1.9.1** | Ready for Medha 0.34 and 0.35. `embed_provider: auto` keeps the agent's own search model; it would have moved to Medha's, and re-indexed every note, the moment Medha offered one. `hg_agent compare-search` puts the two side by side on made-up notes, calibrating Medha's first, and switches nothing. Medha 0.34 really stops at the token limit, so Telugu answers get two and a half times the room. `hg_agent` now passes on `medha-check`, `brief-check` and `media-compare`, which only worked through `app.py`. The sample config links 2,000 notes instead of 500. |
 | **1.9.0** | Publishes the scores from which an older note may be shown while writing (`recall` in the model's profile), and `evalkit.recall` measures it with `evalkit/drafts.json`. |
 | **1.8.1** | "Changed your mind?" compares only your own notes, not messages, mails and shares you kept, and both sentences must name the same thing. Questions already waiting that fail this are withdrawn at the first start. A Telugu and an English note can now be compared when the search model links them. |

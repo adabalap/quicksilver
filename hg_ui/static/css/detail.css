@@ -290,3 +290,25 @@ html[data-nf="serif"] .ntext li{line-height:1.6}
 .arch-undo{min-height:40px;padding:0 16px;border-radius:12px;border:0;background:var(--violet);color:var(--on-violet);
   font:700 13px var(--fb);cursor:pointer}
 .arch-undo:focus-visible{outline:2px solid var(--violet);outline-offset:2px}
+
+/* A drawing between the lines (64-ink.js). Its paper is the note: the white of the
+   picture takes the note's colour, and on a dark note light and dark change places
+   while the hues stay, so ink is ink on every theme. */
+.ink{margin:.55em 0;border-radius:10px;cursor:pointer;-webkit-tap-highlight-color:transparent;isolation:auto}
+.ink img{display:block;width:100%;height:auto;mix-blend-mode:multiply}
+.ink:active{background:color-mix(in srgb, var(--ink) 5%, transparent)}
+.ink:focus-visible{outline:2px solid var(--violet);outline-offset:3px}
+:root[data-theme="dark"] .ink img{filter:invert(1) hue-rotate(180deg);mix-blend-mode:screen}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]):not([data-theme="dark"]) .ink img{filter:invert(1) hue-rotate(180deg);mix-blend-mode:screen}}
+/* Midnight's jewel cards carry light ink in light mode too (cardBg in 00-util.js). */
+[style*="F4F0FF"]{--ik-r:#ffcbc6; --ik-o:#ffd6ab; --ik-g:#b4f1cc; --ik-b:#cddcff; --ik-v:#f0d8ff;
+  --hl-y:rgba(250,204,21,.22); --hl-g:rgba(52,211,153,.23); --hl-p:rgba(244,114,182,.32); --hl-b:rgba(56,189,248,.26)}
+[style*="F4F0FF"] .ink img{filter:invert(1) hue-rotate(180deg);mix-blend-mode:screen}
+.ed[style*="F4F0FF"] :is(.ed-hd,.ed-fmt,.ed-ink,.recall,.tagsug,.ed-aibar){background:transparent;border-color:rgba(244,240,255,.2)}
+.ink-read{margin:10px 0 0;font-family:var(--fb);font-size:13.5px;color:var(--ink2)}
+.ink-read summary{min-height:44px;display:flex;align-items:center;cursor:pointer;list-style:none}
+.ink-read summary::-webkit-details-marker{display:none}
+.ink-read summary::after{content:"";width:7px;height:7px;margin:0 0 3px 8px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);transition:transform .15s}
+.ink-read[open] summary::after{transform:translateY(3px) rotate(225deg)}
+.ink-tx{margin:0 0 10px}
+.sheet.over{z-index:620}                       /* the pad, over the editor (600) and under dialogs */

@@ -61,14 +61,14 @@ async function openAdoptReview(){
     await setStatus("approved"); return;
   }
   // Pre-fill with the AI's polished text; the user can tweak before adopting.
-  $("adoptText").value = e.polished;
   $("adoptSheet").classList.add("on");
+  ADOPT.set(e.polished);
   const ta = $("adoptText");
   requestAnimationFrame(()=>{ autoGrow(ta); ta.scrollTop = 0; });
 }
 async function confirmAdopt(){
   if (!S.cur) return;
-  const edited = $("adoptText").value.trim();
+  const edited = ADOPT.body().trim();
   if (!edited){ toast("Note can't be empty","err"); return; }
   const id = S.cur.id;
   const btn = $("adoptConfirm"); btn.disabled = true; btn.textContent = "Saving…";
@@ -160,4 +160,4 @@ async function openDetail(id){
   $("dSheet").classList.add("on");
 }
 function closeDetail(){ $("dSheet").classList.remove("on"); S.cur=null;
-  _hlSel=null; $("hlbar").classList.remove("on"); }
+  _inkSel=null; $("hlbar").classList.remove("on"); }

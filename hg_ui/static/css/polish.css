@@ -98,7 +98,14 @@
 /* ── Sync chip ── */
 .syncchip{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;margin-left:auto;margin-right:2px;border-radius:16px;
   font-family:var(--fm);font-size:var(--t-xs);font-weight:700;color:var(--mut);background:var(--soft);border:1px solid var(--line);flex-shrink:0;min-width:32px;justify-content:center}
-.syncchip .sc-dot{width:8px;height:8px;border-radius:50%;background:var(--teal)}
+.syncchip .sc-dot{width:8px;height:8px;flex-shrink:0;border-radius:50%;background:var(--teal)}
+/* On a narrow phone the longest states ("Agent off") took the last letter off the app's name. */
+.hdr .wordmark{flex:1 0 auto}
+.hdr .syncchip{flex-shrink:1;overflow:hidden}
+@media (max-width:380px){.hdr .syncchip{padding:0 7px;gap:5px}}
+.hdr .srch:not(.on){padding:0;border-width:0;margin-left:-6px}     /* closed, it still took its padding */
+.syncchip .sc-l{font:inherit;font-size:12px;color:inherit}                          /* not the note view's .sc-l */
+.hdr .syncchip .sc-l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .syncchip.ok .sc-l{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .syncchip.q{color:var(--amber);border-color:color-mix(in srgb,var(--amber) 45%,var(--line))}
 .syncchip.q .sc-dot{background:var(--amber)}

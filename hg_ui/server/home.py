@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from flask import jsonify, request
 
 from .core import (AGENT_ALIVE_SECONDS, _ISO_TS, _broadcast, _iso_ago, _settings_json, _settings_put, app, get_db)
-from .highlights import _plain_snip
+from .highlights import _plain_snip, strip_hl
 from .insights import _digest_for_home, _pending_dups
 from .search import _embed_active
 from .settings import _get_prefs
@@ -40,7 +40,7 @@ def _agent_status(db) -> dict:
             "WHERE ns.status='raw' AND n.created_at > ? AND n.archived=0 AND n.hidden=0 "
             "AND NOT EXISTS (SELECT 1 FROM enrichments e WHERE e.note_id=n.id)",
             (_iso_ago(900),)):
-        if len((r["body"] or "").split()) >= max(1, min_words):
+        if len(strip_hl(r["body"]).split()) >= max(1, min_words):
             waiting += 1
     asks = db.execute("SELECT COUNT(*) FROM ask_requests WHERE status='pending' AND created_at > ?",
                       (_iso_ago(180),)).fetchone()[0]
@@ -155,7 +155,7 @@ def _resurface(db) -> dict | None:
     now_iso = _iso_ago(0)
     ok = lambda nid: snooze.get(nid, "") <= now_iso
     base = ("n.archived=0 AND n.hidden=0 AND n.protected=0 AND COALESCE(n.is_daily,0)=0 "
-            "AND length(trim(n.body)) >= 40")
+            "AND length(trim(note_words(n.body))) >= 40")
     pick = lambda rows: sorted(rows, key=lambda r: hashlib.md5((r["id"] + today).encode()).hexdigest())
 
     chosen, label, open_tasks = None, "", 0
@@ -182,7 +182,7 @@ def _resurface(db) -> dict | None:
         cutoff = _iso_ago(60 * 86400)
         rows = [r for r in db.execute(
             f"SELECT n.* FROM notes n WHERE {base} AND n.created_at < ? AND n.updated_at < ? "
-            f"AND length(trim(n.body)) >= 60", (cutoff, cutoff)) if ok(r["id"])]
+            f"AND length(trim(note_words(n.body))) >= 60", (cutoff, cutoff)) if ok(r["id"])]
         if rows:
             chosen = pick(rows)[0]
             label = "From " + _ago_label(chosen["created_at"])
@@ -190,7 +190,7 @@ def _resurface(db) -> dict | None:
         return None
     enr = db.execute("SELECT title, summary FROM enrichments WHERE note_id=? "
                      "ORDER BY enriched_at DESC, rowid DESC LIMIT 1", (chosen["id"],)).fetchone()
-    body = chosen["body"] or ""
+    body = strip_hl(chosen["body"])
     title = ((enr["title"] if enr else "") or "").strip() or _plain_snip(body.split("\n")[0], 60)
     open_tasks = db.execute("SELECT COUNT(*) FROM action_items WHERE note_id=? AND done=0 "
                             "AND COALESCE(dismissed,0)=0", (chosen["id"],)).fetchone()[0]

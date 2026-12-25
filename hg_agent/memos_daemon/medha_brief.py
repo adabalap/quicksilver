@@ -12,6 +12,7 @@ import urllib.request
 from datetime import datetime, time as dtime, timedelta
 
 from . import sms
+from .marks import words as note_words
 from .logging_setup import log
 
 # MAX_ITEMS is `pick`'s DEFAULT, not a cap on anything: brief_source always
@@ -342,7 +343,7 @@ def _note_title(db, note_id, body=""):
             return _clip(r[0], 80)
     except Exception:
         pass
-    return _first_line(body)
+    return _first_line(note_words(body))
 
 
 def _also(ctx, title):
@@ -418,7 +419,7 @@ def reminder_candidates(db, now, app_base="", back=7, ahead=14):
         out.append({"key": f"rem-{r['id']}", "kind": "event" if has_time else "date", "title": title, "text": fb,
                     "dueAt": _ms(dt), "link": url, "note_url": url, "note_id": r["note_id"],
                     "score": 900 - days * 10 if days < 0 else 700 - days * 5,
-                    "ai_ctx": (r["body"] or "")[:600], "days": days})
+                    "ai_ctx": note_words(r["body"])[:600], "days": days})
     for r in db.execute(          # reminders with no resolvable date: still worth a line, never above a dated one
             "SELECT x.id, x.note_id, x.title, x.datetime_hint, n.body, COALESCE(x.source,'agent') AS source "
             "FROM reminders x JOIN notes n ON n.id=x.note_id "
@@ -438,7 +439,7 @@ def reminder_candidates(db, now, app_base="", back=7, ahead=14):
         out.append({"key": f"rem-{r['id']}", "kind": "note", "title": rtitle,
                     "text": _clip(" · ".join(x for x in ((f"When: {hint}" if hint else ""), rctx) if x), MAX_TEXT),
                     "link": url, "note_url": url, "note_id": r["note_id"], "score": 250,
-                    "ai_ctx": (r["body"] or "")[:600], "days": 0,
+                    "ai_ctx": note_words(r["body"])[:600], "days": 0,
                     # The model found it and gave it no date: To review, until accepted.
                     "inferred": r["source"] != "user"})
     return out
@@ -508,7 +509,7 @@ def action_candidates(db, now, app_base="", limit=2):
                     "text": _clip(_also(_note_title(db, r["note_id"], r["body"]), atitle), MAX_TEXT),
                     "since": _iso_ms(r["created_at"]),
                     "link": url, "note_url": url, "note_id": r["note_id"], "score": 150 + min(age, 30),
-                    "ai_ctx": (r["body"] or "")[:600], "days": 0, "inferred": True,
+                    "ai_ctx": note_words(r["body"])[:600], "days": 0, "inferred": True,
                     # Medha v0.28 groups these under "Waiting on others".
                     "waiting_on": _clip((r["blocked_by"] or "").strip(), 60)})
     return out

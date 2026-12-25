@@ -391,7 +391,7 @@ document.addEventListener("click", async e=>{
     return; }
   // Tap the note text → edit. But NOT when the user has a text selection
   // (they're highlighting), otherwise the editor steals the gesture.
-  if (t.closest("#noteRead") && !t.closest("button") && !t.closest("a.nlink")){
+  if (t.closest("#noteRead") && !t.closest("button") && !t.closest("a.nlink") && !t.closest(".ink")){
     if (!S.cur) return;
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed && sel.toString().trim()) return;  // selecting → let them
@@ -632,9 +632,6 @@ document.addEventListener("click", async e=>{
   if (clT){ e.preventDefault(); await toggleChecklistItem(+clT.dataset.clToggle); return; }
   const clD = t.closest("[data-cl-del]");
   if (clD){ e.preventDefault(); await deleteChecklistItem(+clD.dataset.clDel); return; }
-  // Highlight colour bar (appears while text is selected)
-  const hlc = t.closest("[data-hlcolor]");
-  if (hlc){ e.preventDefault(); await applyHighlightColor(hlc.dataset.hlcolor); return; }
   if (t.closest("#dDelete")){ await delNote(); return; }
   if (t.closest("#ctaBtn")){ await openAdoptReview(); return; }
   if (t.closest("#adoptBack") || t.closest("#adoptCancel")){
@@ -659,9 +656,7 @@ document.addEventListener("click", async e=>{
 document.addEventListener("input", e=>{
   if (e.target.id==="adoptText"){ autoGrow(e.target); }
   if (e.target.id==="edText"){ autoGrow(e.target); updateTagSuggestions();
-    // Autosave both new and existing notes — a new note auto-creates on the
-    // first debounced flush, matching the Keep model.
-    clearTimeout(Ed.timer); Ed.timer=setTimeout(edFlush,1200); }
+    edTouched(); }
   if (e.target.id==="srchIn"){
     srchSync();
     if (S.askMode) return;   // Ask submits on Enter, not per keystroke

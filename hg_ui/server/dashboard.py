@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from flask import jsonify, request
 
 from .core import AGENT_ALIVE_SECONDS, _broadcast, _iso_ago, _settings_json, _settings_put, app, get_db
-from .highlights import HL_COLOR_OF, HL_RE
+from . import marks
 from .notes_common import _note_row
 from .search import _embed_active
 
@@ -123,7 +123,7 @@ def pulse():
             index = {"model": model, "done": min(done, total), "total": total}
             if done < total and total - done <= 5:       # name the stragglers, so a stuck count is never a mystery
                 index["waiting"] = [{"id": r["id"], "title": (r["t"] or r["b"] or "Untitled")[:50]} for r in db.execute(
-                    "SELECT n.id, TRIM(SUBSTR(n.body,1,50)) b, (SELECT title FROM enrichments WHERE note_id=n.id "
+                    "SELECT n.id, TRIM(SUBSTR(note_words(n.body),1,50)) b, (SELECT title FROM enrichments WHERE note_id=n.id "
                     "ORDER BY enriched_at DESC LIMIT 1) t FROM notes n WHERE (TRIM(COALESCE(n.body,''))<>'' OR EXISTS "
                     "(SELECT 1 FROM attachments a WHERE a.note_id=n.id AND a.transcript<>'')) AND NOT EXISTS "
                     "(SELECT 1 FROM note_chunks c WHERE c.note_id=n.id AND c.model=?) AND NOT EXISTS "
@@ -206,7 +206,7 @@ def agent_errors():
         title = db.execute("SELECT title FROM enrichments WHERE note_id=? "
                            "ORDER BY enriched_at DESC, rowid DESC LIMIT 1", (e.get("id"),)).fetchone()
         out.append({"id": n["id"],
-                    "title": (title["title"] if title else None) or (n["body"] or "")[:50],
+                    "title": (title["title"] if title else None) or marks.words(n["body"])[:50],
                     "reason": e.get("reason", "failed"), "ts": e.get("ts")})
     return jsonify({"errors": out})
 
@@ -282,13 +282,9 @@ def list_highlights():
         "FROM notes n WHERE n.body LIKE '%\u2063%' OR n.body LIKE '%=={%' ORDER BY n.updated_at DESC").fetchall()
     out = []
     for r in rows:
-        title = r["t"] or (r["body"] or "").strip().split("\n")[0][:40] or "Untitled"
-        for m in HL_RE.finditer(r["body"] or ""):
-            color = HL_COLOR_OF.get(m.group(1) or "", m.group(3) or "y")
-            text = (m.group(2) if m.group(2) is not None else (m.group(4) or "")).strip()
-            if text:
-                out.append({"note_id": r["id"], "note_title": title,
-                            "color": color, "text": text})
+        title = r["t"] or marks.words(r["body"]).strip().split("\n")[0][:40] or "Untitled"
+        out += [{"note_id": r["id"], "note_title": title, "color": color, "text": text}
+                for color, text in marks.highlights(r["body"])]
     return jsonify({"highlights": out, "count": len(out)})
 
 THEME_MIN = 4                 # notes on one tag in a week before it is worth offering

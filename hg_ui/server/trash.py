@@ -7,6 +7,7 @@ from flask import jsonify, abort
 
 import mediastore as _ms
 
+from . import marks
 from .core import DB_PATH, _add_revision, _broadcast, app, get_db, log
 from .notes_common import _note_row
 
@@ -47,7 +48,7 @@ def _trash_put(db, nid, files):
     for r in snap["reminders"]:
         r["calendar_event_id"] = None          # the calendar event is removed on delete
     enr = db.execute("SELECT title FROM enrichments WHERE note_id=?", (nid,)).fetchone()
-    body = (note["body"] or "").strip()
+    body = marks.words(note["body"]).strip()
     title = (enr["title"] if enr and enr["title"] else "") or (body.splitlines()[0][:80] if body else "")
     moved = []
     td = _trash_dir()

@@ -178,7 +178,7 @@ def _keyword_ranked(db, text, time_filter="", time_params=None):
     rows = db.execute(
         f"SELECT DISTINCT n.id FROM notes n LEFT JOIN tags t ON t.note_id=n.id "
         f"LEFT JOIN note_aka a ON a.note_id=n.id "
-        f"WHERE (lower(n.body) LIKE ? OR lower(t.tag) LIKE ? OR lower(COALESCE(a.text,'')) LIKE ?){time_filter}{vis}",
+        f"WHERE (lower(note_words(n.body)) LIKE ? OR lower(t.tag) LIKE ? OR lower(COALESCE(a.text,'')) LIKE ?){time_filter}{vis}",
         [like, like, like] + time_params).fetchall()
     ids = [r["id"] for r in rows]
     seen = set(ids)

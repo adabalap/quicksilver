@@ -15,7 +15,7 @@ from flask import abort, jsonify
 from .core import _broadcast, _now, app, get_db
 
 _TITLE = ("COALESCE(NULLIF(TRIM(n.user_title),''), (SELECT title FROM enrichments WHERE note_id=n.id "
-          "ORDER BY enriched_at DESC, rowid DESC LIMIT 1), SUBSTR(n.body,1,48))")
+          "ORDER BY enriched_at DESC, rowid DESC LIMIT 1), SUBSTR(note_words(n.body),1,48))")
 
 
 def _rows(db, where, params=(), limit=20):

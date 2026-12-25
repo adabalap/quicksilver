@@ -3,6 +3,7 @@ import json
 from flask import jsonify, request, abort
 
 from .core import _broadcast, _nanoid, app, get_db
+from .marks import words as note_words
 
 
 # ── Story from a photo ───────────────────────────────────────────────────────
@@ -32,7 +33,7 @@ def story_request(nid):
         return jsonify({"error": "this note has no photo or sketch"}), 400
     parts = [(a["transcript"] or "").strip() for a in atts]
     parts = [t for t in parts if t]
-    body = (note["body"] or "").strip()[:600]
+    body = note_words(note["body"]).strip()[:600]
     if not parts and not revise:
         pending = any(a["transcript_status"] in ("pending", "running") for a in atts)
         # No description (photos are only OCR'd unless a vision model is set up): the user's own

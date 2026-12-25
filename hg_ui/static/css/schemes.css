@@ -74,6 +74,9 @@ html[data-nf="serif"] .ntext{font-size:calc(15.5px*var(--ns))}
 html[data-nf="serif"] .ed-x{font-size:calc(16.5px*max(1,var(--ns)))}
 html[data-nf="anek"] .ntext,html[data-nf="anek"] .ed-x{line-height:1.6;letter-spacing:.002em}
 html[data-nf="tiro"] .ntext,html[data-nf="tiro"] .ed-x{font-size:calc(16.5px*max(.95,var(--ns)));line-height:1.7;letter-spacing:0}
+/* Tiro pairs letters with spaces, which a text box ignores and the coloured layer behind it does
+   not: a line would sit a pixel off its colours. */
+html[data-nf="tiro"] .ed-x{font-kerning:none}
 .card .c-body,.card .c-cl{font-size:calc(14px*var(--ns));line-height:1.45}
 html[data-nf]:not([data-nf="system"]) .card .c-body{font-family:var(--fb)}
 

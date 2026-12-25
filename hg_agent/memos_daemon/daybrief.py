@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta, timezone
 
+from .marks import words as note_words
 from .util import local_day, words
 
 RECENT_DAYS = 3
@@ -38,7 +39,7 @@ def _iso(dt) -> str:
 
 
 def _line(r, n=170) -> str:
-    body = " ".join((r["body"] or "").split())
+    body = " ".join(note_words(r["body"]).split())
     # Their own words when they fit; the agent's summary only for a long note.
     text = body if len(body) <= n else (" ".join((r["s"] or "").split()) or body)
     text = text[:n].rsplit(" ", 1)[0] + "…" if len(text) > n else text
@@ -51,6 +52,7 @@ def gather(db, now: datetime) -> dict:
     recent = db.execute(f"SELECT n.id, n.body, n.created_at, {_TITLE} FROM notes n WHERE {_VIS} AND n.created_at >= ? "
                         "AND length(trim(n.body)) >= 15 ORDER BY n.created_at DESC LIMIT ?",
                         (_iso(now - timedelta(days=RECENT_DAYS)), MAX_RECENT)).fetchall()
+    recent = [r for r in recent if len(note_words(r["body"]).strip()) >= 15]      # a drawing alone has nothing to read
     ids = [r["id"] for r in recent]
     older = []
     if ids:

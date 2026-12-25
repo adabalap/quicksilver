@@ -18,8 +18,7 @@ const attThumb = a => a._local ? attUrl(a)
 const fmtDur = s => { s=Math.max(0,Math.round(s||0)); return Math.floor(s/60)+":"+String(s%60).padStart(2,"0"); };
 const fmtSize = b => b>=1048576 ? (b/1048576).toFixed(1)+" MB" : Math.max(1,Math.round(b/1024))+" KB";
 
-async function uploadAttachment(nid, kind, blob, meta={}){
-  const aid = nano(10);
+async function uploadAttachment(nid, kind, blob, meta={}, aid=nano(10)){
   meta = {...meta, id:aid};
   const fd = new FormData();
   fd.append("kind", kind); fd.append("meta", JSON.stringify(meta)); fd.append("file", blob, "upload");
@@ -272,10 +271,9 @@ function recReset(){
   $("recSheet").classList.remove("on");
 }
 async function closeRecorder(){
-  const viaPop = _closingViaPop;
   if (R.st==="live" || R.st==="review"){
     const ok = await showConfirm("Throw away this recording?",{title:"Discard", okText:"Discard", danger:true});
-    if (!ok){ if (viaPop) pushLayerState(); return; }
+    if (!ok) return;
   }
   recReset();
 }
@@ -283,19 +281,27 @@ async function closeRecorder(){
 /* ── sketch pad ─────────────────────────────────────────────────────────── */
 const SK = { W:1000, H:1300, strokes:[], redo:[], color:"#1a1a2e", size:5, erase:false, cur:null, pen:false, edit:null, target:null, dirty:false };
 const SK_COLORS = ["#1a1a2e","#2f5bea","#d6336c","#2b8a3e","#e8590c"];
-function openSketch(nid, editAtt){
-  if (!nid) closeOverlays(); SK.target = nid || null; SK.edit = editAtt || null; SK.strokes=[]; SK.redo=[]; SK.dirty=false;
+/* `opt.line`: the drawing belongs in the text (64-ink.js), at `opt.caret` when it is a new one. */
+function openSketch(nid, editAtt, opt){
+  SK.line = !!opt?.line; SK.caret = opt?.caret || 0;
+  $("sketchSheet").classList.toggle("over", Ed.open);
+  $("sketchSheet").querySelector(".sh-t").textContent = SK.line ? "Drawing" : "Sketch";
+  if (!nid && !SK.line) closeOverlays(); SK.target = nid || null; SK.edit = editAtt || null; SK.strokes=[]; SK.redo=[]; SK.dirty=false;
   SK.erase=false; SK.pen=false; SK.W=1000; SK.H=1300; SK.color=SK_COLORS[0]; SK.size=5;
   $("sketchSheet").classList.add("on");
   skBar();
   requestAnimationFrame(async ()=>{
     if (editAtt){
       try {
-        const r = await api("/attachments/"+editAtt.id+"/strokes");
-        const d = r.strokes;
-        if (d && d.s){ SK.strokes = d.s; SK.W = d.w || 1000; SK.H = d.h || 1300; }
-        else toast("This sketch has no stroke data to edit","err");
-      } catch(e){ toast("Connect to edit this sketch","err"); }
+        const d = await strokesOf(editAtt.id);
+        if (!d || !d.s) throw {};
+        SK.strokes = d.s.slice(); SK.W = d.w || 1000; SK.H = d.h || 1300;
+      } catch(e){
+        // Never an empty page in its place: saving that would replace the drawing.
+        $("sketchSheet").classList.remove("on");
+        toast(e.offline ? "Connect to change this drawing" : "This drawing can't be changed","err"); return;
+      }
+      skBar();
     }
     skLayout();
   });
@@ -386,10 +392,11 @@ function skUp(e){
   SK.pid = null; SK.erasing = false;
   if (SK.cur){ SK.strokes.push(SK.cur); SK.cur = null; SK.redo = []; SK.dirty = true; skBar(); }
 }
-function skExport(){
+function skExport(a=0, b=SK.H){
   const out = document.createElement("canvas"), sc = 1600/SK.W;
-  out.width = 1600; out.height = Math.round(SK.H*sc);
+  out.width = 1600; out.height = Math.round((b-a)*sc);
   const x = out.getContext("2d"); x.fillStyle="#fff"; x.fillRect(0,0,out.width,out.height);
+  x.translate(0, -a*sc);
   SK.strokes.forEach(s=>skDrawStroke(x,s,sc));
   return new Promise(r=>out.toBlob(r,"image/png"));
 }
@@ -397,12 +404,17 @@ async function skSave(){
   if (!SK.strokes.length){ toast("Nothing drawn yet"); return; }
   const btn = $("skSave"); btn.disabled = true;
   try {
-    const blob = await skExport();
-    const meta = {width:1600, height:Math.round(SK.H*1.6), strokes:{w:SK.W,h:SK.H,s:SK.strokes}};
+    const [y0, y1] = SK.line ? inkCrop(SK.strokes, SK.H) : [0, SK.H];
+    const blob = await skExport(y0, y1);
+    const meta = {width:1600, height:Math.round((y1-y0)*1600/SK.W), strokes:{w:SK.W,h:SK.H,s:SK.strokes}};
     if (JSON.stringify(meta.strokes).length > 1.9e6){ toast("That sketch is too detailed to save","err"); return; }
     const t = SK.target, ed = SK.edit;
     SK.dirty = false; $("sketchSheet").classList.remove("on");
-    if (ed){
+    if (SK.line){
+      if (!(await saveInText(blob, meta, ed, SK.caret))){ SK.dirty = true; $("sketchSheet").classList.add("on"); }
+      else if (Ed.open) $("edText").focus({preventScroll:true});
+    }
+    else if (ed){
       const fd = new FormData(); fd.append("kind","sketch"); fd.append("meta",JSON.stringify(meta)); fd.append("file",blob,"sketch.png");
       try { await apiForm("/attachments/"+ed.id, fd, "PUT"); toast("Sketch updated","ok"); }
       catch(e){ toast(e.offline ? "Connect to save sketch changes" : (e.msg||"Couldn't save"), "err"); }
@@ -413,12 +425,12 @@ async function skSave(){
   } finally { btn.disabled = false; }
 }
 async function closeSketch(){
-  const viaPop = _closingViaPop;
   if (SK.dirty && SK.strokes.length){
     const ok = await showConfirm("Discard this sketch?",{title:"Discard", okText:"Discard", danger:true});
-    if (!ok){ if (viaPop) pushLayerState(); return; }
+    if (!ok) return;
   }
   SK.dirty = false; $("sketchSheet").classList.remove("on");
+  if (SK.line && Ed.open) $("edText").focus({preventScroll:true});
 }
 
 /* ── lightbox ───────────────────────────────────────────────────────────── */

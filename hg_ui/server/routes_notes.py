@@ -5,8 +5,7 @@ from flask import jsonify, request, abort
 import mediastore as _ms
 
 from .core import DB_PATH, MAX_BODY_CHARS, _add_revision, _broadcast, _hash, _int_arg, _nanoid, _text, app, get_db, log
-from . import edits as _edits
-from .highlights import strip_hl
+from . import edits as _edits, marks
 from .notes_common import _enqueue_calendar_deletions, _note_filters, _note_row, spaced_tags
 from .trash import _trash_put
 from .words import hashtags
@@ -38,7 +37,7 @@ def list_notes():
         where.append("COALESCE(ns.status,'raw') = ?")
         params.append(status)
     if q:
-        where.append("(n.body LIKE ? OR e.title LIKE ? OR e.summary LIKE ?)")
+        where.append("(note_words(n.body) LIKE ? OR e.title LIKE ? OR e.summary LIKE ?)")
         lq = f"%{q}%"
         params.extend([lq, lq, lq])
 
@@ -123,7 +122,7 @@ def create_note():
     db.execute("INSERT INTO note_state (note_id, status, body_hash) VALUES (?,?,?)",
                (nid, "raw", _hash(body)))
     # tags from body (#tag syntax)
-    for tag in hashtags(body, spaced_tags(db)):
+    for tag in hashtags(marks.words(body), spaced_tags(db)):
         db.execute("INSERT OR IGNORE INTO tags (note_id, tag) VALUES (?,?)", (nid, tag))
 
     # Structured reminder (from the Quick Event flow): seed the reminders table
@@ -179,13 +178,16 @@ def update_note(nid):
             return jsonify({"error": f"note too long (max {MAX_BODY_CHARS:,} characters)"}), 413
         st = db.execute("SELECT status FROM note_state WHERE note_id=?", (nid,)).fetchone()
         cur_status = st["status"] if st else "raw"
-        # Detect a HIGHLIGHT-only change up front: adding/erasing/recolouring a
-        # ==highlight== changes only presentation markers, never the words. Such
-        # a change should neither create an 'edit' revision nor re-run the agent.
-        _strip_hl = strip_hl
+        # Detect up front that no WORD changed: only a highlight, a colour, or
+        # where a drawing stands. Such a change should neither create an 'edit'
+        # revision nor re-run the agent.
         prev_body = (row["body"] or "")
-        annotation_only = (prev_body != new_body
-                           and _strip_hl(prev_body) == _strip_hl(new_body))
+        _committing = str(data.get("commit", request.args.get("commit", ""))).lower() in ("1", "true", "yes")
+        annotation_only = (marks.words(prev_body) == marks.words(new_body)
+                           and (prev_body != new_body or cur_status == "approved")
+                           # The editor closing on words it autosaved a moment ago still
+                           # has them to hand over, whatever the last touch was.
+                           and not (_committing and cur_status in ("raw", "dirty")))
         # Archive the approved text once per edit-cycle: only when leaving the
         # 'approved' state (the debounced autosave means later keystrokes arrive
         # while status is already 'force', which must NOT create more snapshots).
@@ -220,8 +222,6 @@ def update_note(nid):
             # notes for an hour with pauses never triggers a mid-session run.
             #   raw       → still raw (first enrichment is promoted on commit too)
             #   approved/pending/force/dirty → dirty, unless this call commits
-            _committing = str(data.get("commit",
-                              request.args.get("commit", ""))).lower() in ("1","true","yes")
             if _committing:
                 new_status = "force"          # close / explicit → enrich now
                 # Closing the editor after fixing only spelling, case or
@@ -233,7 +233,7 @@ def update_note(nid):
                 # Run AI now, which never comes through here.
                 if cur_status in ("approved", "dirty"):
                     base = _edits.baseline(db, nid)
-                    if base is not None and _edits.is_cosmetic_edit(base, new_body):
+                    if base is not None and _edits.is_cosmetic_edit(marks.words(base), marks.words(new_body)):
                         new_status = "approved"
             elif cur_status == "raw":
                 # Never enriched. The editor's autosave says so (`autosave`): the note is still being written, so
@@ -261,7 +261,7 @@ def update_note(nid):
                             status=excluded.status, body_hash=excluded.body_hash""",
                        (nid, fallback, new_hash))
         # re-sync tags
-        typed = hashtags(new_body, spaced_tags(db))       # read before the delete: it may be the only note with one
+        typed = hashtags(marks.words(new_body), spaced_tags(db))       # read before the delete: it may be the only note with one
         db.execute("DELETE FROM tags WHERE note_id=?", (nid,))
         for tag in typed:
             db.execute("INSERT OR IGNORE INTO tags (note_id, tag) VALUES (?,?)", (nid, tag))
@@ -314,7 +314,10 @@ def update_note(nid):
                 elif was_user_edited:
                     target = body_now          # keep the user's text
                 else:
-                    target = polished          # first adoption of raw capture
+                    # First adoption of a raw capture. The agent rewrites words;
+                    # the colours and drawings are yours and come along as they
+                    # are now.
+                    target = marks.carry(body_now, marks.words(polished))
                 if target and target != body_now and not keep_verbatim:
                     # Label the snapshot by who authored the change: a user
                     # override is "edit" (before your edit); adopting the AI's

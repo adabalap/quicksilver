@@ -26,6 +26,7 @@ from flask import abort, jsonify, request
 import retrieval as _rv
 
 from .core import _now, app, get_db
+from .marks import words as plain_words
 from .search import _embed_active, _embed_text
 from .settings import _get_prefs
 from .words import words
@@ -41,7 +42,7 @@ QUIET_AFTER, QUIET_DAYS = 4, 7   # this many waved away in a row, and it keeps q
 KEEP_DAYS = 400
 
 _TITLE = ("COALESCE(NULLIF(TRIM(n.user_title),''), (SELECT title FROM enrichments WHERE note_id=n.id "
-          "ORDER BY enriched_at DESC, rowid DESC LIMIT 1), SUBSTR(n.body,1,60))")
+          "ORDER BY enriched_at DESC, rowid DESC LIMIT 1), SUBSTR(note_words(n.body),1,60))")
 
 # The agent decides with the same words whether two sentences name the same thing (evolve.py);
 # recall_test.py there keeps the two lists equal.
@@ -78,9 +79,9 @@ def subject_words(text):
 
 def _clean(text):
     """The words written, without links, list marks and checkboxes."""
-    t = re.sub(r"https?://\S+", " ", text or "")
+    t = re.sub(r"https?://\S+", " ", plain_words(text or ""))
     t = re.sub(r"(?m)^\s*(?:[-*•]\s*(?:\[[ xX]\]\s*)?|\d+[.)]\s+|#{1,3}\s+|>\s?)", "", t)
-    return re.sub(r"[ \t]+", " ", re.sub(r"[*_~`\u2060-\u2064]", "", t)).strip()[-MAX_CHARS:]
+    return re.sub(r"[ \t]+", " ", re.sub(r"[*_~`]", "", t)).strip()[-MAX_CHARS:]
 
 
 def ensure(db):
@@ -146,7 +147,7 @@ def find(db, text, skip=()):
     for s, nid, idx in close:
         r = db.execute(f"SELECT {_TITLE} t, n.body, (SELECT GROUP_CONCAT(tag,' ') FROM tags WHERE note_id=n.id) g "
                        "FROM notes n WHERE n.id=?", (nid,)).fetchone()
-        shared = _rare(db, mine & subject_words(f"{r['t']} {r['g'] or ''} {r['body']}"), limit)
+        shared = _rare(db, mine & subject_words(f"{r['t']} {r['g'] or ''} {plain_words(r['body'])}"), limit)
         if s >= alone or shared:
             found.append((s + WORD_BONUS * min(2, len(shared)), nid, float(s), idx, shared))
     if not found:

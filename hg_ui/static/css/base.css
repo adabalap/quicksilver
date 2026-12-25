@@ -14,6 +14,10 @@
   --rail:290px;   /* desktop sidebar width; 0 when collapsed (body.rail-off) */
   --sh:0 1px 2px rgba(29,26,38,.05); --sh2:0 10px 32px rgba(29,26,38,.12);
   --card:#ffffff; --soft:#fafafc;
+  /* Text colours and highlighters (05-marks.js). Named, not picked: each has a
+     light and a dark value, all readable on every note background (ink_test). */
+  --ik-r:#9f1811; --ik-o:#873a00; --ik-g:#0d5a31; --ik-b:#1746b0; --ik-v:#6d27a6;
+  --hl-y:rgba(250,204,21,.55); --hl-g:rgba(52,211,153,.45); --hl-p:rgba(244,114,182,.4); --hl-b:rgba(56,189,248,.42);
   /* A violet-tinted surface for the panels that hold a decision. It was used
      in six places and declared in none, so every use either fell back to a
      hard-coded light lavender -- in dark mode too, under light text -- or,
@@ -41,6 +45,8 @@
   --card:#1b1a23; --soft:#201f29; --prism-soft:#1e1b2e; --on-violet:#131219;
   --violet:#9b8cff; --teal:#4fc79b; --amber:#f2b06b; --pink:#ff6fa5; --rose:#ff7070;
   --sh:0 1px 2px rgba(0,0,0,.4); --sh2:0 10px 32px rgba(0,0,0,.55);
+  --ik-r:#ffb4ad; --ik-o:#ffc48d; --ik-g:#93e6b4; --ik-b:#b3cbff; --ik-v:#e5bfff;
+  --hl-y:rgba(250,204,21,.2); --hl-g:rgba(52,211,153,.3); --hl-p:rgba(244,114,182,.32); --hl-b:rgba(56,189,248,.3);
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]):not([data-theme="dark"]){
@@ -49,6 +55,8 @@
     --card:#1b1a23; --soft:#201f29; --prism-soft:#1e1b2e; --on-violet:#131219;
     --violet:#9b8cff; --teal:#4fc79b; --amber:#f2b06b; --pink:#ff6fa5; --rose:#ff7070;
     --sh:0 1px 2px rgba(0,0,0,.4); --sh2:0 10px 32px rgba(0,0,0,.55);
+    --ik-r:#ffb4ad; --ik-o:#ffc48d; --ik-g:#93e6b4; --ik-b:#b3cbff; --ik-v:#e5bfff;
+    --hl-y:rgba(250,204,21,.2); --hl-g:rgba(52,211,153,.3); --hl-p:rgba(244,114,182,.32); --hl-b:rgba(56,189,248,.3);
   }
 }
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}

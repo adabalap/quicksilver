@@ -179,8 +179,8 @@
       </button>
     </div>
   </header>
-  <div class="ed-sc"><textarea id="edText" class="ed-x" maxlength="100000"
-    placeholder="Write freely — the agent handles titles, tags &amp; tasks…"></textarea></div>
+  <div class="ed-sc"><div class="ed-wrap"><div class="ed-x ed-under" aria-hidden="true"></div><textarea id="edText" class="ed-x" maxlength="100000"
+    placeholder="Write freely — the agent handles titles, tags &amp; tasks…"></textarea></div></div>
   <!-- A slim floating strip shows what the current AI mode will do. It floats
        above the compose area (not pinned to a footer the user must scroll to),
        so the consequence of the toggle is always in view. -->
@@ -188,6 +188,8 @@
        user reaching for "#opensource" doesn't accidentally create "#open-source"
        alongside it. Fixing tag sprawl at the moment of typing is far cheaper
        than reconciling near-duplicates later. -->
+  <!-- Colours for the selected text (64-ink.js). Only while something is selected. -->
+  <div class="ed-ink" id="edInk" data-inks role="toolbar" aria-label="Text colour" hidden></div>
   <div class="tagsug" id="tagSug" hidden></div>
   <div class="ed-aibar" id="edAiHint">Full enrichment — title, tags, tasks, reminders &amp; polish</div>
   <!-- An older note about what you are writing, or nothing (96-recall.js). -->
@@ -200,6 +202,7 @@
   </div>
   <!-- Formatting, above the keyboard. Writes Markdown (62-format.js). -->
   <div class="ed-fmt" id="edFmt" role="toolbar" aria-label="Formatting">
+    <button type="button" class="fmt-b" data-ed="draw" aria-label="Draw" title="Draw"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18.5c2-7 5-10 6.5-9s-2.5 7-.5 8 3.5-3 5-2.5.5 2.5 2 2.5 2-1 3-1.5"/><path d="M13.5 9.5L19 4a1.5 1.5 0 0 1 2 2l-5.5 5.5-2.5.5z"/></svg></button>
     <button type="button" class="fmt-b" data-fmt="bold" aria-label="Bold" title="Bold"><b class="fmt-tx">B</b></button>
     <button type="button" class="fmt-b" data-fmt="italic" aria-label="Italic" title="Italic"><i class="fmt-tx">I</i></button>
     <button type="button" class="fmt-b" data-fmt="heading" aria-label="Heading" title="Heading"><span class="fmt-tx">H</span></button>
@@ -376,8 +379,8 @@
     <div id="adoptIntro" style="font-family:var(--fb);font-size:14px;color:var(--ink2);line-height:1.6;margin-bottom:6px">
       The agent suggested a polished version. <b>The text below is yours to edit</b> — tweak any wording you'd like to keep (names, quotes, phrasing), then save. Or keep your original untouched.</div>
     <div class="adopt-hint">✏️ Editable — change anything before saving</div>
-    <textarea id="adoptText" class="ed-x" style="min-height:320px"
-      placeholder="Your note…"></textarea>
+    <div class="ed-wrap"><div class="ed-x ed-under" aria-hidden="true"></div><textarea id="adoptText" class="ed-x" style="min-height:320px"
+      placeholder="Your note…"></textarea></div>
   </div>
   <div class="cta-bar cta-bar-2">
     <button class="cta cta-ghost" id="adoptKeep">Keep original</button>
@@ -468,16 +471,7 @@
 </div>
 
 <div class="hlbar" id="hlbar">
-  <div class="hlbar-panel">
-    <button class="hl-swatch y" data-hlcolor="y" aria-label="Yellow"></button>
-    <button class="hl-swatch g" data-hlcolor="g" aria-label="Green"></button>
-    <button class="hl-swatch p" data-hlcolor="p" aria-label="Pink"></button>
-    <button class="hl-swatch b" data-hlcolor="b" aria-label="Blue"></button>
-    <div class="hlbar-sep"></div>
-    <button class="hl-erase" data-hlcolor="erase" aria-label="Erase highlight">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20H7L3 16a1.5 1.5 0 0 1 0-2.1l9-9a1.5 1.5 0 0 1 2.1 0l5.9 5.9a1.5 1.5 0 0 1 0 2.1L13 20"/><path d="M8.5 8.5l6 6"/></svg>
-    </button>
-  </div>
+  <div class="hlbar-panel" data-inks></div>
 </div>
 
 <div class="modal" id="eventModal">
@@ -514,6 +508,7 @@
 <div class="toasts" id="toasts"></div>
 
 <script src="/js/00-util.js?v=__V__"></script>
+<script src="/js/05-marks.js?v=__V__"></script>
 <script src="/js/10-store.js?v=__V__"></script>
 <script src="/js/20-home.js?v=__V__"></script>
 <script src="/js/30-ask.js?v=__V__"></script>
@@ -523,6 +518,7 @@
 <script src="/js/55-notes.js?v=__V__"></script>
 <script src="/js/60-editor.js?v=__V__"></script>
 <script src="/js/62-format.js?v=__V__"></script>
+<script src="/js/64-ink.js?v=__V__"></script>
 <script src="/js/65-realtime.js?v=__V__"></script>
 <script src="/js/70-media.js?v=__V__"></script>
 <script src="/js/72-attachments.js?v=__V__"></script>

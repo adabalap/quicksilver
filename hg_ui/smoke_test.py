@@ -350,7 +350,7 @@ def main():
           "Long-press to reveal" in _html and "show-acts" in _html
           and "touchstart" in _html)
     check("a no-op edit (open/close, stray whitespace) does NOT trigger enrichment",
-          "Ed.opened = note?.body" in _html
+          "Ed.opened = Ed.saved = INKED.body()" in _html
           and 'cur === (Ed.opened ?? Ed.saved ?? "").trim()' in _html
           and "nothing changed — leave status as-is" in _html)
     check("AI hint bar is calm — reveals on change, then auto-hides",
@@ -388,7 +388,7 @@ def main():
           "ORDER BY n.updated_at DESC" in _appsrc)
     check("save failures are surfaced, never swallowed (data-loss guard)",
           "flashSaveError" in _html
-          and _html[_html.index("async function edFlush"):_html.index("function flashSaved")].count(".catch(()=>null)") == 0)
+          and _html[_html.index("async function _edFlush"):_html.index("function flashSaved")].count(".catch(()=>null)") == 0)
     check("a failed autosave does not falsely mark the note saved",
           "Do NOT advance Ed.saved" in _html)
     check("closeEditor keeps the editor open if the final commit fails",
@@ -545,7 +545,7 @@ def main():
     check("archive & hide actions present", 'id="archBtn"' in _html and 'id="hideBtn"' in _html)
     check("archived/hidden menu views present", 'data-lv="archived"' in _html and 'data-lv="hidden"' in _html)
     check("stash label used (not 'Hidden')", ">Stash<" in _html and ">Hidden<" not in _html)
-    check("back-button tracks layer depth", "qsDepth" in _html and "_closingViaPop" in _html)
+    check("back-button tracks layer depth", "qsDepth" in _html and "settleHistory" in _html)
     check("hidden cards have blur styling", "card-hidden" in _html)
     check("URLs are linkified in notes", "nlink" in _html and "https?" in _html)
     check("note text wraps long URLs", "overflow-wrap:anywhere" in _html)

@@ -46,8 +46,8 @@ function attTxHtml(a, n){
   return `<div class="att-st"><button class="att-lnk" data-att="redo" data-id="${esc(a.id)}">${verb}</button>
       <button class="att-lnk" data-att="edit" data-id="${esc(a.id)}">Type it in</button></div>`;
 }
-function attHtml(n){
-  const A = n.attachments || [];
+function attHtml(n, placed=[]){
+  const A = (n.attachments || []).filter(a=>!placed.includes(a.id));
   if (!A.length) return "";
   let h = `<div class="att-wrap">`;
   for (const a of A){
@@ -83,6 +83,15 @@ function attHtml(n){
   if (vis.length) h += `<button type="button" class="story-cta" data-story="open" data-id="${esc(n.id)}">✍ Write a story from ${vis.length>1?"these photos":"this "+(vis[0].kind==="sketch"?"sketch":"photo")}</button>`;
   return h;
 }
+/* What the agent read in the drawings of the text: one quiet line under the note, open on a tap. */
+function inkReadHtml(n, placed){
+  const A = (n.attachments||[]).filter(a=>placed.includes(a.id));
+  if (!A.length) return "";
+  return `<details class="ink-read"${S.inkRead===n.id?" open":""}><summary>What was read in ${A.length>1?"these "+A.length+" drawings":"this drawing"}</summary>${
+    A.map(a=>`<figure class="att-fig ink-tx" data-attid="${esc(a.id)}">${attTxHtml(a,n)}<div class="att-meta"><span>${fmtSize(a.size||a._local?.size||0)}</span><span class="sp"></span>
+      <button class="att-lnk danger" data-att="del" data-id="${esc(a.id)}">Delete</button></div></figure>`).join("")}</details>`;
+}
+document.addEventListener("toggle", e=>{ if (e.target.classList?.contains("ink-read")) S.inkRead = e.target.open ? S.cur?.id : null; }, true);
 const attById = id => (S.cur?.attachments||[]).find(a=>a.id===id);
 function audioPlaying(){ return [...document.querySelectorAll("#dBody audio")].some(a=>!a.paused); }
 function attEditing(){ return !!document.querySelector("#dBody .att-edit"); }
@@ -106,6 +115,7 @@ async function attAction(el){
   const act = el.dataset.att, id = el.dataset.id, a = id ? attById(id) : null;
   const box = el.closest(".att-aud");
   if (act==="img"){ if (a) openLightbox(a); return; }
+  if (act==="ink"){ if (a) openSketch(S.cur.id, a, {line:true}); return; }
   if (act==="play"){
     const au = box.querySelector("audio");
     document.querySelectorAll("#dBody audio").forEach(o=>{ if (o!==au && !o.paused){ o.pause();

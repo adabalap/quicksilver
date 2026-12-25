@@ -3,6 +3,7 @@ from pathlib import Path
 
 from .logging_setup import log, setup_logging
 from .config import load_config, DEFAULT_CONFIG, CONFIG_PATH
+from .marks import words as note_words
 from .state import StateStore
 from .memos_client import MemosClient
 from .thermal import ThermalGuard
@@ -454,7 +455,7 @@ def cmd_backfill_embeddings(args, cfg):
     print(f"Backfilling {total} note(s)…")
     done = skipped = 0
     for i, r in enumerate(rows, 1):
-        nid, body = r["id"], (r["body"] or "").strip()
+        nid, body = r["id"], note_words(r["body"]).strip()
         if not body:
             skipped += 1
             continue

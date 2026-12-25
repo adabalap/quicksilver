@@ -80,9 +80,9 @@ with sync_playwright() as pw:
 
     print("\n▸ In the editor")
     pg.evaluate("openEditor('new')"); pg.wait_for_timeout(700)
-    st = pg.evaluate("(()=>{const s=getComputedStyle(document.getElementById('edText')); return [s.fontSize, s.lineHeight, s.fontFamily.split(',')[0]]})()")
-    check("the editor writes at the reading metrics: 16px on a 24px line, the phone's font", st == ["16px", "24px", "system-ui"], str(st))
-    check("the formatting bar is there, nine buttons", pg.locator("#edFmt .fmt-b").count() == 9)
+    st = pg.evaluate("(()=>{const s=getComputedStyle(document.getElementById('edText')); return [s.fontSize, s.lineHeight, s.fontFamily.split(',').slice(0,2).join()]})()")
+    check("the editor writes at the reading metrics: 16px on a 24px line, the phone's font", st == ["16px", "24px", '"QS Chip", system-ui'], str(st))        # QS Chip has one glyph, a drawing's label
+    check("the formatting bar is there, nine buttons and the pen", pg.locator("#edFmt .fmt-b[data-fmt]").count() == 9 and pg.locator("#edFmt [data-ed=draw]").count() == 1)
     bars = pg.evaluate("(()=>{const t=document.getElementById('edFmt').getBoundingClientRect(); return [t.bottom, innerHeight, Math.min(...[...document.querySelectorAll('#edFmt .fmt-b')].map(b=>b.getBoundingClientRect().height))]})()")
     check("…at the bottom of the screen, above where the keyboard opens", abs(bars[0] - bars[1]) < 2, str(bars))
     check("…with 44px touch targets", bars[2] >= 44, str(bars))

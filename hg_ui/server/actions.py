@@ -144,7 +144,7 @@ def list_actions():
         base.append("a.done=0 AND n.created_at < ?"); params.append(_iso_ago(7 * 86400))
     sql = """
         SELECT a.*, n.id as note_id,
-               COALESCE(e.title, substr(n.body,1,60)) as note_title,
+               COALESCE(e.title, substr(note_words(n.body),1,60)) as note_title,
                t_agg.tags
         FROM action_items a
         JOIN notes n ON n.id = a.note_id
@@ -183,7 +183,7 @@ def list_reminders():
         SELECT r.id, r.note_id, r.title, r.datetime_hint, r.datetime_resolved,
                r.calendar_event_id, r.source,
                CASE WHEN r.source='user' THEN r.description ELSE '' END AS description,
-               COALESCE(NULLIF(n.user_title,''), e.title, substr(n.body,1,60)) AS note_title
+               COALESCE(NULLIF(n.user_title,''), e.title, substr(note_words(n.body),1,60)) AS note_title
         FROM reminders r
         JOIN notes n ON n.id = r.note_id
         LEFT JOIN enrichments e ON e.note_id = n.id

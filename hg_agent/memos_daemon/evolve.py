@@ -22,6 +22,7 @@ import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
+from .marks import words as note_words
 from .util import local_day, words
 
 TABLE = """
@@ -163,9 +164,10 @@ def _note(db, nid, arrived=frozenset()):
         "SELECT n.id, n.body, n.created_at, (SELECT title FROM enrichments WHERE note_id=n.id "
         "ORDER BY enriched_at DESC, rowid DESC LIMIT 1) t FROM notes n WHERE n.id=? AND n.hidden=0 "
         "AND n.protected=0 AND COALESCE(n.is_daily,0)=0 AND COALESCE(n.note_type,'text')<>'checklist'", (nid,)).fetchone()
-    if not r or len((r["body"] or "").split()) < 4 or received(r["body"]):
+    body = note_words(r["body"]).strip() if r else ""
+    if len(body.split()) < 4 or received(body):
         return None
-    return {"id": r["id"], "title": (r["t"] or "").strip(), "body": (r["body"] or "").strip(), "at": r["created_at"] or ""}
+    return {"id": r["id"], "title": (r["t"] or "").strip(), "body": body, "at": r["created_at"] or ""}
 
 
 def candidates(db, now: datetime, limit: int = 3, min_rel: float = MIN_REL, across: bool = False) -> list:

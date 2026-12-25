@@ -947,6 +947,9 @@ def main():
     check("a voice note with no text becomes its transcript", get_body(vn).startswith("call Dr Rao tomorrow"))
     check("…and is indexed and re-queued for enrichment", vn in d._indexed and any(i[2] == vn for i in list(d._q.queue)))
     check("the transcript isn't double-counted once it IS the body", qc.get_memo(vn)["media_text"] == "")
+    vd = qc.create_note("![drawing](att:Zz12Cd34Ef)"); vdi = add_att(vd, "audio", "snd.webm")      # only a drawing in it: no words yet
+    media_daemon()._process_media(vdi)
+    check("…also in a note that holds only a drawing, which stays", get_body(vd).startswith("![drawing](att:Zz12Cd34Ef)\ncall Dr Rao tomorrow"), get_body(vd))
 
     tn2 = add_note("Receipts to file this month and some other typed words here")
     pid = add_att(tn2, "image", "pic.jpg")

@@ -15,6 +15,7 @@ Latin-1 at all, so neither is touched.
 import re
 
 from .core import log
+from .marks import words as note_words
 from .notes_common import spaced_tags
 from .words import hashtags
 
@@ -76,6 +77,7 @@ def repair_tags(db) -> int:
     stored as "ప". Put the whole tag back and take the piece away. Returns how many notes changed."""
     fixed, spaced = 0, spaced_tags(db)
     for nid, body in db.execute("SELECT id, body FROM notes WHERE body GLOB '*#[^ -~]*'").fetchall():
+        body = note_words(body)
         typed = hashtags(body, spaced)
         have = {r[0] for r in db.execute("SELECT tag FROM tags WHERE note_id=?", (nid,))}
         cut = {t.lower() for t in re.findall(r"#(\w+)", body) if not t.isascii()} - typed

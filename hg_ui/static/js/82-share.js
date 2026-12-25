@@ -2,17 +2,18 @@
 const SH = { doc:null };
 const slug = s => (s||"note").toLowerCase().replace(/[^a-z0-9ఀ-౿]+/g,"-").replace(/^-+|-+$/g,"").slice(0,48) || "note";
 function noteToDoc(n){
-  const title = noteTitle(n), body = (n.body||"").trim();
+  const title = noteTitle(n), body = (n.body||"").trim(), placed = MK.drawings(body);
   const A = n.attachments||[], tags = (n.tags||[]).map(t=>"#"+t).join(" ");
-  let md = `# ${title}\n\n${body}\n`;
+  let md = `# ${title}\n\n${MK.words(body)}\n`;
   const tx = A.filter(a=>(a.transcript||"").trim());
   tx.forEach(a=>{ md += `\n## ${TXL[a.kind]||"Text"}\n\n${a.transcript.trim()}\n`; });
   if (tags) md += `\n${tags}\n`;
   const imgUrls = A.filter(a=>a.kind!=="audio" && !a._local).map(attUrl);
-  const html = `<h1>${esc(title)}</h1><!--IMGS-->${mdLite(body)}`
+  const inText = new Set(A.filter(a=>placed.includes(a.id)).map(attUrl));      // a drawing keeps its place on paper
+  const html = `<h1>${esc(title)}</h1><!--IMGS-->${mdLite(body, A)}`
     + tx.map(a=>`<h2>${esc(TXL[a.kind]||"Text")}</h2>${mdLite(a.transcript.trim())}`).join("")
     + (tags ? `<p class="tg">${esc(tags)}</p>` : "");
-  return {title, md, html, imgUrls};
+  return {title, md, html, imgUrls, inText};
 }
 function textToDoc(title, text, sources, imgUrls){
   const clean = (text||"").replace(/\s*\[\d+(?:\s*[,;]\s*\d+)*\]/g,"").trim();
@@ -41,12 +42,12 @@ async function loadDocImages(doc){
       cv.getContext("2d").drawImage(bmp, 0, 0, cv.width, cv.height);
       const jb = await new Promise(r=>cv.toBlob(r, "image/jpeg", .85));
       const url = await new Promise(r=>{ const fr = new FileReader(); fr.onload = ()=>r(fr.result); fr.readAsDataURL(jb); });
-      out.push({blob:jb, url});
+      out.push({blob:jb, url, placed: !!doc.inText?.has(u)});
     } catch(e){}
   }
   return doc._imgs = out;
 }
-const docHtmlWithImages = (doc, imgs) => doc.html.replace("<!--IMGS-->", imgs.map(i=>`<img src="${i.url}" alt="">`).join(""));
+const docHtmlWithImages = (doc, imgs) => doc.html.replace("<!--IMGS-->", imgs.filter(i=>!i.placed).map(i=>`<img src="${i.url}" alt="">`).join(""));
 function shareDoc(doc){
   SH.doc = doc; $("shareSheet").classList.add("on"); loadDocImages(doc);
   const canShare = !!navigator.share;
@@ -69,6 +70,8 @@ function printHtml(title, html){
     body{font:16px/1.6 Georgia,'Noto Serif Telugu',serif;max-width:720px;margin:24px auto;padding:0 18px;color:#111}
     h1{font-size:26px;margin:0 0 14px} h2{font-size:19px;margin:22px 0 6px} h3{font-size:16px}
     img{max-width:100%;height:auto;margin:8px 0;border-radius:6px} p{margin:0 0 10px}
+    .ink{margin:8px 0}.ik-r{color:#b3261e}.ik-o{color:#944200}.ik-g{color:#14663a}.ik-b{color:#1b4fc2}.ik-v{color:#7a2fb5}
+    mark{color:inherit;background:#fff3a3}.hl-g{background:#c5f0dc}.hl-p{background:#fbd5e8}.hl-b{background:#c9ecfb} *{print-color-adjust:exact;-webkit-print-color-adjust:exact}
     .tg{color:#666;font-size:13px;margin-top:22px} ul{padding-left:22px}</style></head><body>${html}</body></html>`);
   d.close();
   const go = ()=>{ try { f.contentWindow.focus(); f.contentWindow.print(); } catch(e){ toast("Couldn't open the print screen","err"); }

@@ -4,10 +4,9 @@ function openEditor(mode, note){
   rcReset();
   Ed.open = true; Ed.mode = mode; Ed.noteId = note?.id||null;
   Ed.saved = note?.body||"";
-  // Remember EXACTLY what we opened with. On close we compare against this to
+  // What we opened with (set below). On close we compare against this to
   // detect a no-op edit (opened and closed, or a stray space/tab) and skip the
   // enrichment-triggering commit entirely.
-  Ed.opened = note?.body||"";
   // The AI choice is per-note and NOT sticky: every new note starts at the
   // default (AI on, metadata only). A one-off "off" must never silently become
   // The AI mode is per-note and NOT sticky: every new note starts at the
@@ -24,8 +23,12 @@ function openEditor(mode, note){
   { const _ts = $("tagSug"); if (_ts){ _ts.hidden = true; _ts.innerHTML = ""; } }
   $("edTitle").textContent = mode==="new"?"New note":"Edit note";
   $("edLayer").style.cssText = mode==="edit" ? cardBg(note) : "background:var(--bg)";
-  $("edText").value = Ed.saved;
   $("edLayer").classList.add("on");
+  INKED.set(Ed.saved);
+  // As the editor would store it: an old note whose marks are laid out differently is not an edit.
+  Ed.opened = Ed.saved = INKED.body();
+  $("edInk").hidden = true;
+  $("edFmt").querySelector("[data-ed='draw']").hidden = note?.note_type === "checklist";
   autoGrow($("edText"));
   // Open cleanly: header visible (scroll the layer and textarea to top), then
   // focus and place the cursor deliberately — start for a new note, end for an
@@ -83,8 +86,15 @@ function setAiMode(v){
 function toggleAiMode(){
   setAiMode(Ed.aiMode === "off" ? "on" : "off");
 }
-async function edFlush(){
-  const v = $("edText").value.trim();
+/** Something changed: save it when the writing pauses. Autosave both new and existing notes: a new one
+    comes into being on the first save. */
+function edTouched(){ clearTimeout(Ed.timer); Ed.timer = setTimeout(edFlush, 1200); }
+// One save at a time: two at once on a new note would each create it.
+let _edSaving = Promise.resolve();
+function edFlush(){ clearTimeout(Ed.timer); return _edSaving = _edSaving.then(_edFlush, _edFlush); }
+async function _edFlush(){
+  if (!Ed.open) return;
+  const v = INKED.body().trim();
   // Keep-style: a NEW note comes into being on first real input, then autosaves
   // like any other. No explicit Save needed — the note exists the moment you
   // write something. AI is NOT triggered per keystroke: the agent decides on a
@@ -161,7 +171,8 @@ async function syncBacklinks(noteId, body){
 }
 async function closeEditor(){
   clearTimeout(Ed.timer);
-  const v = $("edText").value.trim();
+  await _edSaving.catch(()=>{});
+  const v = INKED.body().trim();
   let savedId = Ed.noteId;
   // Closing the editor is the "I'm done with this thought" signal — the moment
   // enrichment should fire. Autosave kept the body durable throughout; here we
@@ -175,7 +186,7 @@ async function closeEditor(){
       else if (v) { flashSaveError(); return; }   // don't close on lost data
     }
   } else if (savedId){
-    const cur = $("edText").value.trim();
+    const cur = v;
     // Only COMMIT if the body actually changed since the editor opened. Opening
     // a note and closing it — or adding then removing a space, or just a stray
     // tab — is NOT an edit and must not trigger a ~90s enrichment. Ed.opened
@@ -196,10 +207,12 @@ async function closeEditor(){
     }
     }
   }
-  if (savedId && /\[\[[^\]]+\]\]/.test(v)) await syncBacklinks(savedId, v);
+  if (savedId && /\[\[[^\]]+\]\]/.test(v)) await syncBacklinks(savedId, MK.words(v));
+  const kept = MK.drawings(v);
+  if (Object.values(INKED.chips).some(id=>!kept.includes(id))) toast("The drawing you took out is still in this note, above the text. Delete it there.");
   const was = Ed.noteId;
   Ed.open = false; Ed.noteId = null; rcReset();
-  $("edLayer").classList.remove("on"); $("edText").value = "";
+  $("edLayer").classList.remove("on"); INKED.set("");
   await refreshAll();
   if (S.cur && was===S.cur.id){
     try { S.cur = await api("/notes/"+S.cur.id); } catch(e){}

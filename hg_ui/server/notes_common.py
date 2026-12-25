@@ -3,6 +3,7 @@ import re
 
 import mediastore as _ms
 
+from . import marks
 from .changes import for_note as _changes_for
 from .core import _ISO_TS, get_db
 
@@ -55,7 +56,7 @@ def _note_row(row) -> dict:
         if t:
             return t
         # No title yet — use a short body snippet, never the raw id.
-        body = (r["rel_body"] or "").strip().replace("\n", " ")
+        body = marks.words(r["rel_body"]).strip().replace("\n", " ")
         return (body[:48] + "…") if len(body) > 48 else (body or "Untitled note")
 
     # Skip-enrichment opt-out. This is a statement about FUTURE work — "don't
@@ -90,7 +91,7 @@ def _note_row(row) -> dict:
             "SELECT 1 FROM revisions WHERE note_id=? AND kind='edit' LIMIT 1",
             (nid,)).fetchone()),
         "backlinks":   [{"id": r["dst_id"],
-                         "title": (r["t"] or (r["b"] or "")[:40] or "Untitled")}
+                         "title": (r["t"] or marks.words(r["b"])[:40] or "Untitled")}
                         for r in db.execute(
             "SELECT b.dst_id, (SELECT title FROM enrichments WHERE note_id=b.dst_id "
             "ORDER BY enriched_at DESC, rowid DESC LIMIT 1) t, n.body b "

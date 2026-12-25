@@ -27,6 +27,7 @@ from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 
 from flask import jsonify
 
+from . import marks
 from .core import app, get_db, log, MAX_BODY_CHARS
 from .saved import _table_ready, _has_intake, _json
 
@@ -122,7 +123,7 @@ def _titled(db, ids):
                        "FROM notes n WHERE n.id=?", (nid,)).fetchone()
         if not r:
             continue
-        first = next((l.strip() for l in (r["body"] or "").split("\n") if l.strip()), "")
+        first = next((l.strip() for l in marks.words(r["body"]).split("\n") if l.strip()), "")
         first = re.sub(r"^\s*-?\s*\[[ xX]\]\s?", "", first)
         out[nid] = ((r["user_title"] or r["et"] or URL_RE.sub("", first).strip() or "Untitled")[:80],
                     len(URL_RE.findall(r["body"] or "")))

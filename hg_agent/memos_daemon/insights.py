@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib, json, time
 from datetime import datetime, timedelta, timezone
 
+from .marks import words as note_words
 from .util import words
 
 DUP_TABLE = """
@@ -31,7 +32,7 @@ def _title(row) -> str:
     t = (row["t"] or "").strip() if "t" in row.keys() else ""
     if t:
         return t
-    b = (row["body"] or "").strip().replace("\n", " ")
+    b = note_words(row["body"]).strip().replace("\n", " ")
     return (b[:48] + "…") if len(b) > 48 else (b or "Untitled")
 
 
@@ -92,7 +93,7 @@ def find_duplicates(db, min_score: float = 0.85, limit: int = 50) -> int:
             f"SELECT n.id, n.body FROM notes n WHERE n.id IN (?,?) AND {_VISIBLE}", (a, b))}
         if len(rows) != 2:
             continue
-        if sc < 1.0 and not is_duplicate(rows[a]["body"], rows[b]["body"]):
+        if sc < 1.0 and not is_duplicate(note_words(rows[a]["body"]), note_words(rows[b]["body"])):
             continue
         db.execute("INSERT OR IGNORE INTO dup_suggestions (note_a, note_b, score) VALUES (?,?,?)",
                    (a, b, round(sc, 3)))
@@ -138,6 +139,7 @@ def gather(db, now: datetime, days: int = 7) -> dict:
             "AND n.created_at < ? AND length(trim(n.body)) >= 40",
             (*top, _iso(now - timedelta(days=30)))).fetchall()
         wk = week_key(now)
+        old = [r for r in old if len(note_words(r["body"]).strip()) >= 40]
         old = sorted(old, key=lambda r: hashlib.md5((r["id"] + wk).encode()).hexdigest())[:3]
         revisit = [{"id": r["id"], "title": _title(r), "date": r["created_at"]} for r in old]
     return {

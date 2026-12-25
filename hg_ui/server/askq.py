@@ -23,6 +23,7 @@ import time
 from bisect import bisect_left
 
 from . import fts
+from .marks import words as note_words
 from .words import WORD_APOS_RE, te_base
 
 STOP = frozenset("""a an the is are was were be been being of in on at to for with and or
@@ -94,7 +95,7 @@ def _vocab_rows(db):
             freq = {}
     if not freq:
         for r in db.execute("SELECT body FROM notes WHERE COALESCE(hidden,0)=0 ORDER BY updated_at DESC LIMIT 5000"):
-            for w in set(_words(r[0])):
+            for w in set(_words(note_words(r[0]))):
                 freq[w] = freq.get(w, 0) + 1
     for r in db.execute("SELECT LOWER(tag), COUNT(*) FROM tags GROUP BY LOWER(tag)"):
         for w in _words(r[0]):

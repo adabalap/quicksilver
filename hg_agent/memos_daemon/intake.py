@@ -33,6 +33,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from . import sms
+from .marks import words as note_words
 
 RETAIN_WAITING_DAYS = 14        # an SMS nobody decided on is deleted after this
 CLEAR_DECIDED_HOURS = 24        # the text of a decided SMS is cleared after this (the Undo window)
@@ -147,7 +148,7 @@ def _notes(db, limit: int = CORPUS_NOTES) -> list[dict]:
         "ORDER BY n.updated_at DESC LIMIT ?", (CORPUS_BODY, limit)).fetchall()
     out = []
     for r in rows:
-        body = r["body"] or ""
+        body = note_words(r["body"])
         title = (r["user_title"] or r["etitle"] or _first_line(body, 60) or "").strip()
         tt = tokens(title)
         out.append({"id": r["id"], "type": r["note_type"] or "text", "title": title, "body": body,

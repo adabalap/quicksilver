@@ -39,20 +39,22 @@ function renderDetail(n){
     <div class="sect" style="margin-top:0">Summary</div>
     <div class="sumcard">${esc(e.summary)}</div>`;
 
-  h += attHtml(n);
   // While reviewing, the card shows the polished SUGGESTION (what you'll adopt);
   // approved/verbatim notes show their actual body. What you see is what you edit.
   const reviewing = (st==="pending"||st==="raw") && e && e.polished && !verbatim
                     && e.polished.trim()!==(n.body||"").trim();
   const cardText = reviewing ? e.polished : n.body;
+  // Photos, recordings and sketches come first, except a drawing that has its place in the text.
+  const placed = n.note_type==="checklist" ? [] : MK.drawings(cardText);
+  h += attHtml(n, placed);
   const cardLabel = reviewing ? "Suggested note" : "Note";
   if (n.note_type==="checklist"){
     h += renderChecklist(n);
   } else if (!( !(n.body||"").trim() && (n.attachments||[]).length )) {
     h += `<div class="sect"${showSum?"":' style="margin-top:0"'}>${cardLabel}</div>
       <div class="ncard" id="noteRead" style="${pas}">
-        <div class="ntext" id="noteReadText">${mdLite(cardText)}</div>
-      </div>`;
+        <div class="ntext" id="noteReadText">${mdLite(cardText, n.attachments)}</div>
+      </div>${inkReadHtml(n, placed)}`;
     S._editMode = reviewing ? "suggestion" : "body";   // consumed by the Edit button
   } else { S._editMode = "body"; }
 
@@ -128,7 +130,7 @@ function renderDetail(n){
       <div style="font-family:var(--fb);font-size:13.5px;font-style:italic;line-height:1.65;color:var(--ink2)">${esc(e.summary)}</div></div>`);
     if (!verbatim && e.polished && e.polished!==n.body) _h(`<div class="sug-s">
       <div class="sug-sl">Polished version</div>
-      <div class="ntext" style="font-size:14px">${mdLite(e.polished)}</div></div>`);
+      <div class="ntext" style="font-size:14px">${mdLite(e.polished, n.attachments)}</div></div>`);
     _h(`</div>`);
   } else if (st!=="approved" && !e){
     _h(`<div class="sect">AI enrichment</div>
@@ -312,7 +314,7 @@ function renderDetail(n){
       <button class="act-ic" id="attBtn" aria-label="Attach"><span class="act-ic-i">${svgIcon("clip",20)}</span><span class="act-ic-l">Attach</span></button>
     </div>
     <div class="att-add" id="attAddRow"><button data-attadd="photo">${svgIcon("camera",16)}Photo</button><button data-attadd="voice">${svgIcon("mic",16)}Voice</button><button data-attadd="sketch">${svgIcon("pen",16)}Sketch</button></div>
-    <div class="hl-cap">Select any text in the note to highlight it</div>`;
+    <div class="hl-cap">Select any text in the note to colour or highlight it</div>`;
 
   const _when = t => new Date(t).toLocaleString([], {day:"numeric", month:"short", year:"numeric", hour:"numeric", minute:"2-digit"});
   h += `<div class="meta">Created ${esc(_when(n.created_at))}${n.updated_at && n.updated_at !== n.created_at
@@ -341,7 +343,7 @@ async function loadCalEvents(nid){
 
 async function copyNote(){
   if (!S.cur) return;
-  try { await navigator.clipboard.writeText(S.cur.body||"");
+  try { await navigator.clipboard.writeText(MK.words(S.cur.body));
     toast("Copied","ok"); }
   catch(e){ toast("Copy failed","err"); }
 }

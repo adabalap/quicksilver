@@ -59,24 +59,11 @@ APPROVE_LINE_RE = re.compile(
 # ── Hashing ───────────────────────────────────────────────────────────────────
 import re as _re_hl
 
-# Highlight markers are PRESENTATION only — adding,
-# erasing, or recolouring a highlight changes zero words. The agent's change
-# detection must ignore them so a highlight/erase never looks like a content
-# edit (which would wastefully trigger a 30–40s re-enrichment). This MUST match
-# the PWA's _strip_hl so both systems share one definition of "content".
-# Highlights are stored as INVISIBLE marker characters that never occur in real text
-# (U+2063 + a colour char ... U+2063 U+2063), so pasted code can never be mistaken for one.
-# The old =={y}text== form is still read (and migrated by the server). Keep in sync with
-# app.py and index.html.
-_HL_MARK_RE = _re_hl.compile(r"\u2063([\u2060\u2061\u2062\u2064])([\s\S]*?)\u2063\u2063|(?<![=!<>])==\{([ygpb])\}(?![\s=])([\s\S]*?)(?<![\s=])==(?!=)")
-
-def strip_highlights(s: str) -> str:
-    """Remove highlight markers, keeping the highlighted words. Presentation-only
-    annotations must not affect content identity."""
-    if not s:
-        return s
-    out = _HL_MARK_RE.sub(lambda m: m.group(2) if m.group(2) is not None else (m.group(4) or ""), s)
-    return _re_hl.sub("[\u2060-\u2064]", "", out)
+# Highlighter, colours, and where a drawing stands are PRESENTATION only: they
+# change zero words. The agent's change detection must ignore them, or a coloured
+# word would cost a 30-40s re-enrichment. The PWA uses the same definition: both
+# carry the same marks.py.
+from .marks import words as strip_highlights
 
 # Checkbox toggles ([ ] ↔ [x]) are a STATUS change, not a content edit — ticking
 # an item off a checklist must not look like an edit (which would wastefully

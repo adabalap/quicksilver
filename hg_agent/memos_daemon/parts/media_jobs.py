@@ -2,6 +2,7 @@
 import threading, time
 
 from ..logging_setup import log
+from ..marks import words as note_words
 from ..media import MediaUnavailable, MediaFailed
 
 
@@ -70,8 +71,8 @@ class MediaJobsMixin:
             row = self.memos._db().execute("SELECT body FROM notes WHERE id=?", (nid,)).fetchone()
             # A voice note with nothing else written IS its transcript: put the
             # words in the note, where they can be polished like any dictation.
-            # Never touch a body the user has typed.
-            if att["kind"] == "audio" and text and row is not None and not (row["body"] or "").strip():
+            # Never touch a body the user has typed. (Drawings in it stay.)
+            if att["kind"] == "audio" and text and row is not None and not note_words(row["body"]).strip():
                 self.memos.update_content(nid, text)
         except Exception as e:
             log.debug(f"voice→body skipped for {nid}: {e}")

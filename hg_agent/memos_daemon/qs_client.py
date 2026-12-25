@@ -23,6 +23,7 @@ All formatting / anchor / markdown code in the daemon is bypassed — the
 daemon's output (enrichment dict) is written directly into the tables.
 """
 
+from . import marks
 from .anchor import strip_highlights
 import json
 import hashlib
@@ -497,12 +498,12 @@ class QuicksilverClient:
         updateTime return value), or PATCH_PERMANENT_ERROR if the note is gone.
         """
         db = self._db()
-        row = db.execute("SELECT id FROM notes WHERE id=?", (note_id,)).fetchone()
+        row = db.execute("SELECT id, body FROM notes WHERE id=?", (note_id,)).fetchone()
         if not row:
             log.warning(f"update_content {note_id}: note not found — permanent error")
             return PATCH_PERMANENT_ERROR
 
-        new_body = new_content or ""
+        new_body = marks.carry(row["body"] or "", new_content or "")      # it was given words only
         db.execute("UPDATE notes SET body=? WHERE id=?", (new_body, note_id))
         db.commit()
 
@@ -588,6 +589,12 @@ class QuicksilverClient:
             # Protected OR user-edited → body is authoritative; never store a
             # polished rewrite unless the user explicitly asked for one.
             enrichment = dict(enrichment); enrichment["polished"] = None
+        # The model saw words only. The note's colours and drawings go into the
+        # rewrite too, so what is offered for review is the note it would become.
+        polished = (enrichment.get("polished") or "").strip()
+        if polished:
+            now = db.execute("SELECT body FROM notes WHERE id=?", (note_id,)).fetchone()
+            polished = marks.carry((now["body"] if now else "") or "", polished)
 
         # Enrichment row. user_polish records whether this polished text was an
         # explicit on-demand request, so adoption can honour it durably.
@@ -599,7 +606,7 @@ class QuicksilverClient:
         """, (eid, note_id,
               (enrichment.get("title") or "").strip() or None,
               (enrichment.get("summary") or "").strip() or None,
-              (enrichment.get("polished") or "").strip() or None,
+              polished or None,
               enrichment.get("confidence"),
               enrichment.get("priority"),
               enrichment.get("_schema_version", "2.1"),
@@ -705,7 +712,7 @@ class QuicksilverClient:
         # them. Net set = {body hashtags} ∪ {fresh AI tags}.
         body_txt = db.execute("SELECT body FROM notes WHERE id=?",
                               (note_id,)).fetchone()
-        user_tags = hashtags(body_txt["body"], [r[0] for r in db.execute(
+        user_tags = hashtags(strip_highlights(body_txt["body"]), [r[0] for r in db.execute(
             "SELECT DISTINCT tag FROM tags WHERE tag LIKE '% %'")]) if body_txt else set()
         ai_tags = set()
         for tag in (enrichment.get("tags") or []):
@@ -1370,6 +1377,8 @@ class QuicksilverClient:
         if edited and not user_polish:
             log.info(f"adopt_polished {note_id}: user-edited — keeping their text")
             return None
+        # As the note's colours and drawings are now, not as they were when it was polished.
+        polished = marks.carry(cur_body, strip_highlights(polished).strip())
         if not polished or polished == cur_body:
             return None
         db.execute(
@@ -1380,7 +1389,7 @@ class QuicksilverClient:
         db.commit()
         log.info(f"adopt_polished {note_id}: polished text is now the note body "
                  f"({len(cur_body)} → {len(polished)} chars, original archived)")
-        return polished
+        return strip_highlights(polished)
 
     def create_note(self, content: str) -> str:
         """Create a note and return its id (used by consolidation drafting)."""

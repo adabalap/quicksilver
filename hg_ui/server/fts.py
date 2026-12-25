@@ -1,5 +1,7 @@
 """Full-text search index (FTS5) setup and tokenizer migration."""
 
+import re
+
 from .core import log
 
 
@@ -16,28 +18,39 @@ HAS_ABOUT_FTS = False     # notes_about_fts over note_aka (what the agent says a
 # It's a strict superset of the default (L* N* Co), so English is unaffected.
 FTS_TOKENIZE = "unicode61 categories 'L* N* Mn Mc Co'"
 
+# Colour marks (marks.py) are invisible characters, and the tokenizer takes them for word breaks: with "Dus"
+# of "Duster" in red, a search for Duster found nothing. So the index reads the notes through this view, without
+# them. Plain replace() and no function of ours: the agent's connection fires these triggers too.
+def _unmarked(col):
+    for c in range(0x2060, 0x2065):
+        col = f"replace({col},char({c}),'')"
+    return col
+
+_FTS_VIEW = f"CREATE VIEW IF NOT EXISTS notes_plain AS SELECT rowid AS rid, {_unmarked('body')} AS body FROM notes"
+_FTS_FROM = "body, content='notes_plain', content_rowid='rid'"
+
 def _migrate_fts_tokenizer(db) -> bool:
-    """Create notes_fts with the Indic-safe tokenizer, upgrading an existing
-    index built with the old default. Returns True when the index was (re)created
+    """Create notes_fts with the Indic-safe tokenizer over the unmarked text, upgrading an existing
+    index built with the old default tokenizer or over the raw text (before 1.10). Returns True when the index was (re)created
     and therefore needs a rebuild. Falls back to the default tokenizer on SQLite
     builds too old to know the `categories` option, so FTS is never lost."""
     row = db.execute("SELECT sql FROM sqlite_master WHERE name='notes_fts'").fetchone()
     existing = (row[0] if row and not hasattr(row, "keys") else (row["sql"] if row else None))
-    if existing and "categories" in existing:
+    db.execute(_FTS_VIEW)
+    if existing and "categories" in existing and "notes_plain" in existing:
         return False                      # already migrated
     if existing:
-        # Old-tokenizer index: drop it and its sync triggers (recreated below).
+        # An older index: drop it and its sync triggers (recreated below).
         for trig in ("notes_fts_ai", "notes_fts_ad", "notes_fts_au"):
             db.execute(f"DROP TRIGGER IF EXISTS {trig}")
         db.execute("DROP TABLE notes_fts")
     try:
         db.execute("CREATE VIRTUAL TABLE notes_fts USING fts5("
-                   "body, content='notes', content_rowid='rowid', "
-                   f'tokenize="{FTS_TOKENIZE}")')
+                   f'{_FTS_FROM}, tokenize="{FTS_TOKENIZE}")')
     except Exception as e:
         log.info(f"FTS5 without categories option ({e}); using default tokenizer.")
         db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5("
-                   "body, content='notes', content_rowid='rowid')")
+                   f"{_FTS_FROM})")
     return True
 
 def _init_fts(db):
@@ -62,20 +75,21 @@ def _init_fts(db):
         HAS_FTS5 = False
         return
     HAS_FTS5 = True
-    # With content='notes', FTS reads the body straight from the notes table;
+    # With an external content view, FTS reads the body straight from the notes table;
     # triggers only need to tell it which rowids changed. This is the canonical,
     # corruption-proof external-content pattern from the SQLite docs.
     try:
-        db.executescript("""
+        new, old = _unmarked("new.body"), _unmarked("old.body")
+        db.executescript(f"""
         CREATE TRIGGER IF NOT EXISTS notes_fts_ai AFTER INSERT ON notes BEGIN
-          INSERT INTO notes_fts (rowid, body) VALUES (new.rowid, new.body);
+          INSERT INTO notes_fts (rowid, body) VALUES (new.rowid, {new});
         END;
         CREATE TRIGGER IF NOT EXISTS notes_fts_ad AFTER DELETE ON notes BEGIN
-          INSERT INTO notes_fts (notes_fts, rowid, body) VALUES ('delete', old.rowid, old.body);
+          INSERT INTO notes_fts (notes_fts, rowid, body) VALUES ('delete', old.rowid, {old});
         END;
         CREATE TRIGGER IF NOT EXISTS notes_fts_au AFTER UPDATE OF body ON notes BEGIN
-          INSERT INTO notes_fts (notes_fts, rowid, body) VALUES ('delete', old.rowid, old.body);
-          INSERT INTO notes_fts (rowid, body) VALUES (new.rowid, new.body);
+          INSERT INTO notes_fts (notes_fts, rowid, body) VALUES ('delete', old.rowid, {old});
+          INSERT INTO notes_fts (rowid, body) VALUES (new.rowid, {new});
         END;
         """)
     except Exception as e:
@@ -88,7 +102,7 @@ def _init_fts(db):
     needs_build = migrated
     probe = db.execute("SELECT body FROM notes WHERE body != '' LIMIT 1").fetchone()
     if probe and not needs_build:
-        body = probe[0] if not hasattr(probe, "keys") else probe["body"]
+        body = re.sub("[\u2060-\u2064]", "", (probe[0] if not hasattr(probe, "keys") else probe["body"]) or "")
         # Split on whitespace and trim punctuation — NOT on \W, which treats
         # Telugu/Indic vowel signs (combining marks) as separators and would
         # hand the index a mangled fragment to look for.

@@ -18,11 +18,12 @@ $("mainSc").addEventListener("scroll", ()=>{
 const BACK_LAYERS = [
   { id:"modalLayer", close:()=>_closeModal(null) },
   { id:"peekSheet",  close:()=>rcClosePeek() },
+  // Over the editor when a drawing goes into the text, under it never.
+  { id:"sketchSheet",close:()=>closeSketch() },
   { id:"edLayer",    close:()=>closeEditor() },
   { id:"lightbox",   close:()=>closeLightbox() },
   { id:"photoMenu",  close:()=>$("photoMenu").classList.remove("on") },
   { id:"videoMenu",  close:()=>$("videoMenu").classList.remove("on") },
-  { id:"sketchSheet",close:()=>closeSketch() },
   { id:"recSheet",   close:()=>closeRecorder() },
   { id:"importSheet",close:()=>$("importSheet").classList.remove("on") },
   { id:"trashSheet", close:()=>$("trashSheet").classList.remove("on") },
@@ -44,54 +45,37 @@ function _topOpenLayer(){
   }
   return null;
 }
-function pushLayerState(){
-  // Push a history entry for EACH layer that opens, so every Back press closes
-  // exactly one layer before the app can exit. We tag each with a depth so
-  // stacked sheets (detail → sub-sheet) each get their own back-step rather than
-  // collapsing into one (which used to let a second Back minimise the app while
-  // a layer was still open).
-  const depth = (history.state && history.state.qsDepth) || 0;
-  history.pushState({ qsLayer:true, qsDepth: depth + 1 }, "");
+const _openLayers = () => BACK_LAYERS.filter(L => $(L.id)?.classList.contains("on")).length;
+// Every layer that opens adds a step to the browser's history, so each Back press closes exactly one, and the app
+// can't be left while something is open. Added in the tap that opens it: browsers skip steps a page adds by itself.
+const _depth = () => (history.state && history.state.qsDepth) || 0;
+function pushLayerState(){ history.pushState({ qsLayer:true, qsDepth: _depth() + 1 }, ""); }
+// A layer closed on the screen leaves its step behind, and it is taken back here. Going back is not immediate: on a busy
+// phone it arrives after the next layer has opened. So the page knows its own steps from yours, and only yours close
+// something. Whatever happened in between, afterwards there are as many steps as open layers.
+let _ownBack = null;
+function settleHistory(){
+  if (_ownBack) return;                                       // the answer to that one ends here again
+  const steps = _depth(), open = _openLayers();
+  if (steps > open){ _ownBack = setTimeout(()=>{ _ownBack = null; }, 1500); history.go(open - steps); }
+  else for (let i = steps; i < open; i++) pushLayerState();
 }
-let _closingViaPop = false;
+const settleSoon = () => setTimeout(settleHistory, 0);         // menu closes, sheet opens: one tap, both done first
 window.addEventListener("popstate", ()=>{
+  if (_ownBack){ clearTimeout(_ownBack); _ownBack = null; settleHistory(); return; }
   const L = _topOpenLayer();
-  if (L){
-    _closingViaPop = true;
-    L.close();
-    _closingViaPop = false;
-  }
-  // If nothing was open, the pop proceeds normally (may exit app) — expected.
+  // The editor saves before it closes, and stays when that fails: its step comes back then.
+  if (L) Promise.resolve(L.close()).catch(()=>{}).then(settleSoon);
 });
-// Each layer open pushes its own history entry; each UI-driven close consumes
-// one (via history.back), so the browser history depth always matches the number
-// of open layers. This keeps the system Back button perfectly in step: it closes
-// the top layer, never skips, and never minimises the app while a layer is open.
 BACK_LAYERS.forEach(L=>{
   const el = $(L.id);
   if (!el) return;
   let wasOpen = el.classList.contains("on");
-  const obs = new MutationObserver(()=>{
+  new MutationObserver(()=>{
     const isOpen = el.classList.contains("on");
-    if (isOpen && !wasOpen){
-      pushLayerState();                 // opened → add a back-step
-    } else if (!isOpen && wasOpen && !_closingViaPop){
-      // Closed by UI (not the Back key). Defer the decision to the next tick so
-      // any layer that's opening in the SAME user action (e.g. menu → pulse
-      // sheet) has settled. Only consume a history entry on a genuine dismiss to
-      // the base app (nothing else open) — otherwise history.back()'s delayed
-      // popstate would close the just-opened layer and drop the user to notes.
-      setTimeout(()=>{
-        if (!_topOpenLayer() && history.state && history.state.qsLayer && !_closingViaPop){
-          _closingViaPop = true;
-          history.back();
-          setTimeout(()=>{ _closingViaPop = false; }, 0);
-        }
-      }, 0);
-    }
+    if (isOpen !== wasOpen){ if (isOpen) pushLayerState(); else settleSoon(); }
     wasOpen = isOpen;
-  });
-  obs.observe(el, {attributes:true, attributeFilter:["class"]});
+  }).observe(el, {attributes:true, attributeFilter:["class"]});
 });
 
 // ── Checklist notes (Keep-style items) ──
@@ -115,12 +99,12 @@ function renderChecklist(n){
   const rows = items.map((it,i)=>{
     if (!it.item){
       // preserve non-item lines (e.g. a heading) as light text
-      return it.text.trim() ? `<div class="cl-note-line">${esc(it.text)}</div>` : "";
+      return it.text.trim() ? `<div class="cl-note-line">${MK.pieces(esc(it.text))}</div>` : "";
     }
     if (!it.text.trim()) return "";   // skip empty item rows (the seed line)
     return `<div class="cl-row${it.done?" done":""}" data-cl-i="${i}">
       <button class="cl-box" data-cl-toggle="${i}" aria-label="Toggle">${it.done?"✓":""}</button>
-      <span class="cl-txt">${esc(it.text)}</span>
+      <span class="cl-txt">${MK.pieces(esc(it.text))}</span>
       <button class="cl-del" data-cl-del="${i}" aria-label="Remove">×</button>
     </div>`;
   }).join("");
@@ -197,143 +181,6 @@ async function openChecklistNew(){
   requestAnimationFrame(()=>{ const el=$("clAdd"); if(el) el.focus(); });
 }
 
-// ── Text highlighting: DRAG-to-highlight (robust range model) ──
-// Rather than splice markers into the body (which drifts and orphans markers),
-// we parse the body into (plainText + a list of {start,end,color} ranges over
-// the PLAIN text), edit that model, then regenerate the body from scratch. This
-// makes markers impossible to orphan — every save produces clean, valid markup.
-
-function parseHighlights(body){
-  // → { plain, ranges:[{start,end,color}] } over the plain (marker-free) text.
-  const ranges = [];
-  let plain = "";
-  const re = new RegExp(HL_SRC, "gu");
-  let last = 0, m;
-  while ((m = re.exec(body)) !== null){
-    plain += body.slice(last, m.index);
-    const color = HL_COL[m[1]] || m[3] || "y";
-    const text = (m[2] !== undefined ? m[2] : m[4]) || "";
-    const s = plain.length;
-    plain += text;
-    ranges.push({ start:s, end:plain.length, color });
-    last = re.lastIndex;
-  }
-  plain += body.slice(last);
-  return { plain, ranges };
-}
-
-function buildBody(plain, ranges){
-  // Regenerate the body from plain text + ranges. Ranges are normalised:
-  // sorted, merged where adjacent/overlapping with the same colour, and any
-  // zero-width or whitespace-only ranges dropped — so no stray markers survive.
-  const clean = ranges
-    .filter(r => r.end > r.start && plain.slice(r.start, r.end).trim())
-    .sort((a,b)=> a.start - b.start);
-  // merge overlaps: later same-colour overlaps absorb; different colours, the
-  // later one wins on the overlap.
-  const merged = [];
-  for (const r of clean){
-    const prev = merged[merged.length-1];
-    if (prev && r.start <= prev.end && r.color === prev.color){
-      prev.end = Math.max(prev.end, r.end);
-    } else if (prev && r.start < prev.end && r.color !== prev.color){
-      // trim the previous to avoid overlap, then push
-      prev.end = r.start;
-      if (prev.end <= prev.start) merged.pop();
-      merged.push({...r});
-    } else {
-      merged.push({...r});
-    }
-  }
-  let out = "", pos = 0;
-  for (const r of merged){
-    if (r.start > pos) out += plain.slice(pos, r.start);
-    out += HL_OPEN + HL_CH[r.color] + plain.slice(r.start, r.end) + HL_CLOSE;
-    pos = r.end;
-  }
-  out += plain.slice(pos);
-  return out;
-}
-
-// Locate the current selection as a {start,end} range in the PLAIN text.
-function _selectionPlainRange(){
-  const nr = $("noteReadText");
-  if (!nr || !S.cur) return null;
-  const sel = window.getSelection();
-  if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
-  const range = sel.getRangeAt(0);
-  if (!nr.contains(range.commonAncestorContainer)) return null;
-  let selText = sel.toString();
-  if (!selText || !selText.trim()) return null;
-
-  // ROBUST ANCHORING: don't rely on DOM↔plain offset alignment (paragraph
-  // breaks, lists, and <br>s make the rendered DOM shorter than the stored
-  // plain text, which caused highlights to drift). Instead, normalise both the
-  // selection and the plain text to a whitespace-collapsed form, find the
-  // selection by string match, and use a per-word context to disambiguate when
-  // the same phrase appears more than once.
-  const { plain } = parseHighlights(S.cur.body || "");
-
-  // Normalise: collapse all runs of whitespace to a single space. Keep a map
-  // from normalised index → original plain index so we can translate back.
-  function normalise(str){
-    const map = [];       // map[normIndex] = origIndex
-    let out = "", prevWs = false;
-    for (let i = 0; i < str.length; i++){
-      const ch = str[i];
-      if (/\s/.test(ch)){
-        if (!prevWs){ out += " "; map.push(i); prevWs = true; }
-      } else { out += ch; map.push(i); prevWs = false; }
-    }
-    map.push(str.length);
-    return { norm: out, map };
-  }
-  const { norm: plainNorm, map } = normalise(plain);
-  const selNorm = selText.replace(/\s+/g, " ").trim();
-  if (!selNorm) return null;
-
-  // Find the occurrence of the selection. If it appears multiple times, pick
-  // the one nearest the caret using the selection's approximate DOM position.
-  const occurrences = [];
-  let idx = plainNorm.indexOf(selNorm);
-  while (idx !== -1){ occurrences.push(idx); idx = plainNorm.indexOf(selNorm, idx + 1); }
-  if (!occurrences.length) return null;
-
-  let chosen = occurrences[0];
-  if (occurrences.length > 1){
-    // Disambiguate: build a rough caret offset from the DOM and pick the
-    // occurrence closest to it (in normalised space, scaled).
-    const domFull = (nr.textContent || "").replace(/\s+/g," ");
-    const domIdx = domFull.indexOf(selNorm);
-    if (domIdx !== -1){
-      // approximate: same relative position in normalised plain text
-      let best = occurrences[0], bestD = Infinity;
-      for (const o of occurrences){
-        const d = Math.abs(o - domIdx);
-        if (d < bestD){ bestD = d; best = o; }
-      }
-      chosen = best;
-    }
-  }
-
-  const start = map[chosen];
-  const end = map[chosen + selNorm.length];
-  if (start == null || end == null || end <= start) return null;
-  return { start, end };
-}
-
-function _refreshHlBar(){
-  const r = _selectionPlainRange();
-  _hlSel = r;
-  const bar = $("hlbar");
-  bar.classList.toggle("on", !!r);
-}
-let _hlSel = null;
-document.addEventListener("selectionchange", ()=>{
-  clearTimeout(window._hlT);
-  window._hlT = setTimeout(_refreshHlBar, 80);
-});
-
 // ── Note links: tap = quick Custom Tab; LONG-PRESS = full standalone browser ──
 // A normal tap uses window.open (fast in-context Custom Tab). Holding a link
 // ~500ms instead forces a full app-switch to the phone's default browser via an
@@ -375,39 +222,6 @@ document.addEventListener("touchmove", _lpCancel, {passive:true});
 // Desktop parity: long mouse-press also forces the full browser.
 document.addEventListener("mousedown", e=>{ if (e.button===0) _lpStart(e.target); });
 document.addEventListener("mouseup", _lpCancel);
-
-async function applyHighlightColor(color){
-  if (!_hlSel || !S.cur){ return; }
-  const { plain, ranges } = parseHighlights(S.cur.body || "");
-  let { start, end } = _hlSel;
-  let newRanges;
-  if (color === "erase"){
-    // Remove/clip any highlight overlapping the selection.
-    newRanges = [];
-    for (const r of ranges){
-      if (r.end <= start || r.start >= end){ newRanges.push(r); continue; }
-      if (r.start < start) newRanges.push({ start:r.start, end:start, color:r.color });
-      if (r.end > end)     newRanges.push({ start:end, end:r.end, color:r.color });
-    }
-  } else {
-    // Remove any existing highlight in the selected span, then add the new one.
-    newRanges = [];
-    for (const r of ranges){
-      if (r.end <= start || r.start >= end){ newRanges.push(r); continue; }
-      if (r.start < start) newRanges.push({ start:r.start, end:start, color:r.color });
-      if (r.end > end)     newRanges.push({ start:end, end:r.end, color:r.color });
-    }
-    newRanges.push({ start, end, color });
-  }
-  const out = buildBody(plain, newRanges);
-  $("hlbar").classList.remove("on");
-  window.getSelection()?.removeAllRanges();
-  _hlSel = null;
-  const up = await patchNote(S.cur.id, { body: out }, true).catch(()=>null);
-  if (up){ S.cur = up; renderDetail(up); renderNotes(); }
-  else { S.cur.body = out; renderDetail(S.cur); }
-}
-
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(()=>{});
 
@@ -592,5 +406,5 @@ async function quickPin(id){
   });
   // Counts only matter on screen; coming back refreshes them at once (20-home.js).
   setInterval(()=>{ if (!document.hidden) loadStats(); }, 30000);
-  setInterval(()=>{ if (!NET.online) flushOutbox(); }, 12000);
+  flushQueued(); setInterval(flushQueued, 12000);
 })();

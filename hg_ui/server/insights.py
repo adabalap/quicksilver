@@ -3,6 +3,7 @@ import time
 import sqlite3
 from flask import jsonify, request, abort
 
+from . import marks
 from .attachments import _note_changed
 from .core import (MAX_BODY_CHARS, _add_revision, _broadcast, _hash, _nanoid, _settings_json, _settings_put, app, get_db, log)
 from .notes_common import _FILTER_TYPES
@@ -85,7 +86,7 @@ def _dup_note(db, nid):
                    "FROM notes n WHERE n.id=? AND n.archived=0", (nid,)).fetchone()
     if not r:
         return None
-    body = (r["body"] or "").strip()
+    body = marks.words(r["body"]).strip()
     return {"id": r["id"], "title": (r["t"] or body.replace("\n", " ")[:48] or "Untitled"),
             "preview": body[:240], "length": len(body), "created_at": r["created_at"],
             "attachments": r["atts"]}
@@ -137,7 +138,8 @@ def duplicates_merge(did):
     if not kn or not dn:
         abort(404)
     kb, dbody = (kn["body"] or "").strip(), (dn["body"] or "").strip()
-    same = " ".join(kb.lower().split()) == " ".join(dbody.lower().split()) or dbody.lower() in kb.lower()
+    a, b = (" ".join(marks.words(x).lower().split()) for x in (kb, dbody))
+    same = (a == b or b in a) and not marks.drawings(dbody)        # a drawing's place in the text is worth keeping
     new_body = kb if same else (kb + "\n\n" + dbody).strip()
     if len(new_body) > MAX_BODY_CHARS:
         return jsonify({"error": "the merged note would be too long"}), 413

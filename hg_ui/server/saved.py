@@ -46,6 +46,7 @@ from datetime import datetime, timedelta, timezone
 
 from flask import jsonify, request
 
+from . import marks
 from .core import _broadcast, _hash, _nanoid, _now, app, get_db, log
 from .notes_common import _note_row, spaced_tags
 from .words import hashtags
@@ -94,7 +95,7 @@ def _note_title(db, nid):
                    "ORDER BY enriched_at DESC, rowid DESC LIMIT 1) t FROM notes n WHERE n.id=?", (nid,)).fetchone()
     if not r:
         return None
-    return (r["user_title"] or r["t"] or (r["body"] or "").strip().split("\n", 1)[0][:60] or "Untitled").strip()
+    return (r["user_title"] or r["t"] or marks.words(r["body"]).strip().split("\n", 1)[0][:60] or "Untitled").strip()
 
 
 def _proposal(db, r):

@@ -16,6 +16,29 @@
 .ed-x{font-family:var(--fb);font-size:16px;line-height:1.5;letter-spacing:.005em;color:var(--ink);width:100%;
   min-height:60vh;border:none;outline:none;background:none;resize:none;overflow:hidden;
   caret-color:var(--violet)}
+/* A drawing in the text box is one character; this font of one glyph draws it as a
+   label (tools/make_chip_font.py). Behind the box, .ed-under repeats the text with
+   its colours; the box's own letters are clear while it does, and only then. */
+@font-face{font-family:'QS Chip';unicode-range:U+E000-E0FF;src:url(data:font/woff2;base64,d09GMk9UVE8AAAWcAAkAAAAACUgAAAVYAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAADYoqBmAAhDQBNgIkAwgEBgVgByAbpQhRlIhRCPCjMG6jRxrxZ/j2v32xS0UIRSgCCpwl/7/9tDuQvhJNSnPSfyrrkRSwBWAFiMJWkdDtEqioBXYcmOzu9G5+VYRXNGuwA7vT75m1N1udmH1TIAQSxKKPF3iIJitq5Ukt3t6VmsxxCVDy//en6vvZGsvFYiEM4lirS2sZlCtZjSrWTVbC1qxMtWGbbXdLRuwjWjpi+ehVj0FyMDWj6tqiru4h8C67W/M7c0dHFHvzbQ/DNrQtOfJJBDhj/mF7Iyd4lvQBtgLOrT6kfOOVQvPqD56d+NIPqZ2hZ2qTp1zxrnhyiZ5ocow/M5kO/b3KrxIw8k3461SByOw6Hshqm/XHtS0j2fbH8xwLybOzTEx0ss3q2iI9bXqjykP6hGJflidBAGEHOb4Wi+laukjkM/kXRfvKZseLB1dP1C+0T2eHD46Pl2eKC8Xl7FJ+Pj2VHgwS6LZ7yEkaRL5cfFq+X75dvnU9r98Sb9Wv1y8JZzaOLow+6c/WV1c3Z7nP+I/4D4WP6p+Li0RjU1U7nUHXHihBY1w/LJwQTvOnuBObR9cPLOfz/py1Im1y/JqwXF8Ul4j/fjO36kdXIF0dwaOCLcf46DlqArpWj/IjZiQs4U/pKtA5CfF7cVucOcWems3eeoaqGJWIb83MMDMzb4h76arSPj346jug6ZKroTa/IcY171h0oMhBXhzyT9JD1OkgFnXcJgbofqNv9DY7eromPxq9vG40eVZoSoK2Dh40E2qqP5BdBR7YRLWPps/b4R+rmJjspsNGKUVMKK8P5+iVNdtYZzf0TV1QvW9jAxShxE1QCgsIYF72xvSxg44+ZkdGpkTNSMaiKwAkDDY3qGqNqrX5LZ8u4YJj+UI9fIoKybPB4f05sy8/E91EYFK7cJ/bLa3ZoqVqO1TdajUoi2y4LawxGk7sEV2kAxSxMQo8P/AwCmAUvbFdrNkNQ1JlTZZVUQO6uGEv01NxuOVht/628aVx7ne/dD13hW18ZZ67H9n5dePh/7XRG29MsrlbZld9840qs00fs7v1F5+md6cvKFGGvs5qvh0mVJ9MYOj7jOfFbkbnkaX7rK/BlkS1yYbd0nRG05p2nZ4m+SrVZJ7ydmKFjBUZWBmCoSJBgRZlx2yyLUPVdVVXTMVuyve25zWYeQmOcRwHmQe8bAwP0Mf2m0rBFq1Y9DeBvwmX56hqm6o/n+8/IHsPNIjqMk2RK1hVfxDsX2QX90knL1GIPIz2hyUTlnlyMDwYnEQX+mDy0UF37y5I2GRqxybWA8NTUAu4rYEsUjb5iby4zDHc0kfqK7RV1amgNs57g5hNBoE7RGCIoIepHhnZvoYYzZUg1wdV7XjcI1ptzdFs3TYsywS26ega1SEVqHkGMzQCK3GAk2SdEW09veXzeYhW2RXEYzkGUmQU4y2tI4TDHxZjP0QhimHSB5DkoYRUDFTfClMqGPjQY9yhh3wXw3AQ9wAmf+OWe4SstR2TtRzHMqkOaUDLsxnPiZ2iDX5XLtvHlFFjRynitTmqTa4anCQyUoNrLutAX5m1P6WNyUdVR5vQxd55NRjiQZRSLpk4kREwJta8JgJuqzEQ6E6NF18dmLWlggMctSRf7KCJVGao+HpkATNKnYLWDIUIvGEubJBQknCgvBp4I/2F9T8drD24R88C4oIAEO2xwUpugWTA4jdTIYYHg3zvTgc4DrusTGkMy/7tL8QXAJgsvzOm2f9eRxSLy/pyOLUsvRrjiNkIBtkVGAgU4gsSVF3R6hBSjRU8svSqdUhvBZgMgBMK3Uc80F8Kxu8Qnz2q1bJQpEu3ITXadRrXp9kIAQU=) format('woff2')}
+.ed-x{font-family:'QS Chip',var(--fb)}
+.ed-wrap{position:relative}
+.ed-under{position:absolute;inset:0;min-height:0;visibility:hidden;pointer-events:none;overflow:hidden;
+  white-space:pre-wrap;overflow-wrap:break-word;text-rendering:auto;user-select:none;-webkit-user-select:none}
+.ed-wrap.lit .ed-under{visibility:visible}
+.ed-wrap.lit textarea{-webkit-text-fill-color:transparent}
+.ed-wrap textarea{position:relative;display:block}
+.ed-wrap textarea::selection{background:color-mix(in srgb, var(--violet) 28%, transparent)}
+.ed-under .hl{border-radius:3px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+/* The colours, while something is selected: five inks, four highlighters, none. */
+.ed-ink{flex-shrink:0;display:flex;gap:2px;padding:4px 8px;border-top:1px solid var(--line);background:var(--card)}
+.ed-ink[hidden]{display:none}
+.ed-ink:not([hidden])~.recall,.ed-ink:not([hidden])~.tagsug{display:none}
+.ink-b{flex:1;max-width:56px;height:44px;display:grid;place-items:center;padding:0;border:0;border-radius:12px;background:none;
+  color:var(--ink);cursor:pointer;-webkit-tap-highlight-color:transparent}
+.ink-b i{font:600 18px/26px var(--fs);font-style:normal;min-width:26px;text-align:center;border-radius:6px}
+.ink-b svg{width:21px;height:21px;color:var(--ink2)}
+.ink-b:active{background:color-mix(in srgb, var(--ink) 9%, transparent)}
+.ink-b:focus-visible{outline:2px solid var(--violet);outline-offset:-2px}
 .ed-x::placeholder{color:var(--mut);font-style:italic}
 html[data-nf="serif"] .ed-x{font-size:16.5px;line-height:1.7}
 /* The formatting bar: one row above the keyboard, scrolling sideways if the

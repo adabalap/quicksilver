@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from flask import Flask, g, request
 
+from . import marks as _marks
+
 
 def _nanoid(size=8):
     alphabet = _string.ascii_letters + _string.digits
@@ -113,6 +115,8 @@ def get_db():
         db.execute("PRAGMA busy_timeout=30000")
         db.execute("PRAGMA journal_mode=WAL")
         db.execute("PRAGMA foreign_keys=ON")
+        # For titles and snippets taken from the text in SQL: without its colours and drawings (marks.py).
+        db.create_function("note_words", 1, _marks.words, deterministic=True)
         g.db = db
     return g.db
 

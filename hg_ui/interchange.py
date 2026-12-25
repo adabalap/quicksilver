@@ -15,6 +15,7 @@ import re, json, time, zipfile, hashlib, posixpath, tempfile
 from datetime import datetime, timezone
 
 import mediastore as ms
+from server import marks
 
 MAX_MEMBERS = 60_000
 MAX_UNCOMPRESSED = 3 * 1024 ** 3          # refuse zip bombs
@@ -282,7 +283,7 @@ def parse_qs_export(z) -> tuple[list, dict]:
             atts.append({"member": f, "kind": k, "mime": a.get("mime") or "",
                          "width": a.get("width"), "height": a.get("height"),
                          "duration_s": a.get("duration_s"), "strokes": a.get("strokes"),
-                         "transcript": a.get("transcript") or "",
+                         "id": str(a.get("id") or ""), "transcript": a.get("transcript") or "",
                          "transcript_status": a.get("transcript_status") or "none"})
             stats[{"image": "photos", "audio": "voice", "sketch": "sketches"}[k]] += 1
         if not body and not atts:
@@ -319,16 +320,19 @@ def plan(z, opts) -> dict:
 
 def dedupe(db, rows, stats) -> list:
     """Drop rows already in the library (so re-running an import is harmless).
-    Text notes match on body; attachment-only notes (no text to compare) match
-    on their original creation time plus how many files they carry."""
-    existing = {_sha(r["body"]) for r in db.execute("SELECT body FROM notes WHERE body<>''")}
-    media_notes = {(r["created_at"], r["n"]) for r in db.execute(
-        "SELECT n.created_at, (SELECT COUNT(*) FROM attachments a WHERE a.note_id=n.id) n "
-        "FROM notes n WHERE n.body=''")}
+    Text notes match on their words (a drawing in the text has another id here
+    than in the file); attachment-only notes (no text to compare) match on their
+    original creation time plus how many files they carry."""
+    existing, media_notes = set(), set()
+    for r in db.execute("SELECT n.body, n.created_at, (SELECT COUNT(*) FROM attachments a WHERE a.note_id=n.id) n FROM notes n"):
+        text = marks.words(r["body"])
+        if text: existing.add(_sha(text))
+        else: media_notes.add((_norm_ts(r["created_at"]), r["n"]))      # the file keeps whole seconds
     out, seen = [], set()
     for r in rows:
-        if r["body"]:
-            h = _sha(r["body"])
+        text = marks.words(r["body"])
+        if text:
+            h = _sha(text)
             dup = h in existing
         else:
             h = ("att", r.get("created"), len(r.get("attachments", [])), r["_key"])
@@ -367,6 +371,7 @@ def commit(db, db_path, z, rows, fmt, opts, nanoid) -> dict:
                        (nanoid(10), nid, t["text"][:500], t["done"],
                         _iso_now() if t["done"] else None, t.get("category", "")))
             done["tasks"] += 1
+        ids = {}                             # a drawing in the text goes by its id, and they are new here
         for a in r.get("attachments", []):
             try:
                 aid = ms.new_id()
@@ -387,8 +392,11 @@ def commit(db, db_path, z, rows, fmt, opts, nanoid) -> dict:
                      a.get("height"), a.get("duration_s"), strokes, text, status,
                      r.get("created") or _iso_now(), _iso_now()))
                 done["attachments"] += 1
+                ids[a.get("id")] = aid
             except Exception:
                 done["attachments_failed"] += 1
+        if marks.drawings(r["body"]):
+            db.execute("UPDATE notes SET body=? WHERE id=?", (marks.rename(r["body"], ids), nid))
         done["imported"] += 1
     db.commit()
     return done
@@ -447,7 +455,7 @@ def build_export(db, db_path, include_hidden: bool = True, include_media: bool =
                    "action_items": acts, "reminders": rems, "attachments": atts}
             out_notes.append(rec)
             # Markdown twin
-            base = f"{(n['created_at'] or '')[:10]}-{_slug(title or (n['body'] or '').split(chr(10),1)[0])}-{nid}"
+            base = f"{(n['created_at'] or '')[:10]}-{_slug(title or marks.words(n['body']).split(chr(10),1)[0])}-{nid}"
             while base in used:
                 base += "x"
             used.add(base)
@@ -459,11 +467,16 @@ def build_export(db, db_path, include_hidden: bool = True, include_media: bool =
             if n["archived"]: fm.append("archived: true")
             if n["hidden"]: fm.append("hidden: true")
             fm.append("---")
-            md = ["\n".join(fm), "", (n["body"] or "").rstrip()]
+            text = marks.parse(n["body"])[0]           # colours are the app's own (notes.json keeps them)
+            placed = {a["id"]: a for a in atts if a["file"] and a["id"] in marks.drawings(text)}
+            text = marks.DRAWING.sub(lambda m: f"![drawing](../{placed[m.group(1)]['file']})" if m.group(1) in placed else "", text)
+            md = ["\n".join(fm), "", text.rstrip()]
             for a in atts:
                 if not a["file"]:
                     continue
-                if a["kind"] in ("image", "sketch"):
+                if a["id"] in placed:
+                    pass
+                elif a["kind"] in ("image", "sketch"):
                     md += ["", f"![{a['kind']}](../{a['file']})"]
                 else:
                     md += ["", f"[Voice recording](../{a['file']})"]

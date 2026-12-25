@@ -119,25 +119,46 @@ function apiWhy(e, fallback){
   if (s === 409) return "That's already been handled";
   return s ? `${fallback} (${s})` : fallback;
 }
-async function flushOutbox(){
+/* Sends what waited for a connection, one round at a time and in the order it was made.
+   Only a clear "no" from the server ends a change: anything else (busy, restarting, a tunnel's error page, a sign-in
+   page in between) leaves it in the queue for the next round, and with it all later changes to the same note. */
+let _flushing = null, _flushMore = false;
+function flushOutbox(){
+  if (_flushing){ _flushMore = true; return _flushing; }
+  return _flushing = (async () => {
+    let up; do { _flushMore = false; up = await _flushRound(); } while (_flushMore);       // asked again meanwhile: the connection may just be back
+    if (up) await refreshAll();
+  })().finally(() => { _flushing = null; });
+}
+const _finalNo = s => s >= 400 && s < 500 && ![401, 403, 408, 425, 429].includes(s);
+async function _flushRound(){
   const ops = (await idb.all("outbox")).sort((a,b)=>a.ts-b.ts)
     .sort((a,b)=>(a.kind==="attach")-(b.kind==="attach"));   // uploads go after their note exists
+  const waiting = new Set();
   for (const op of ops){
+    const nid = op.nid || op.id;
+    if (nid && waiting.has(nid)) continue;
     try {
       if (op.kind==="create") await api("/notes",{method:"POST",body:{id:op.id,body:op.body,...(op.reminder?{reminder:op.reminder}:{}),...(op.media?{media:op.media}:{})}});
       else if (op.kind==="attach"){ const fd=new FormData(); fd.append("kind",op.akind); fd.append("meta",JSON.stringify(op.meta||{})); fd.append("file",op.blob,"upload");
+        if (op.changed) fd.append("replace","1");             // drawn on again while it waited
         await apiForm("/notes/"+op.nid+"/attachments", fd); }
       else if (op.kind==="patch") await api("/notes/"+op.id,{method:"PATCH",body:op.payload});
       else if (op.kind==="del") await api("/notes/"+op.id,{method:"DELETE"});
       else if (op.kind==="action") await api("/actions/"+op.aid,{method:"PATCH",body:{done:op.done}});
       idb.rmOp(op.ts);
     } catch(e){
-      if (e.offline) return;          // still down — retry later
-      idb.rmOp(op.ts);                // 4xx: op no longer applies, drop it
+      if (e && e.offline) return false;                       // still down
+      if (_finalNo(e && e.status)){
+        idb.rmOp(op.ts);
+        if (op.kind==="create" || op.kind==="attach") toast(e.msg || e.data?.message || e.data?.error || "Something saved offline couldn't be added", "err");
+      } else if (nid) waiting.add(nid);
     }
   }
-  await refreshAll();
+  return true;
 }
+/** Every few seconds, and when the app starts: anything left from before goes out, and a lost connection is tried again. */
+async function flushQueued(){ if (!NET.online || (await idb.all("outbox")).length) return flushOutbox(); }
 
 /* ═════════ State + data (offline-first) ═════════ */
 const S = { notes:[], actions:[], stats:{}, filter:"all", listView:"", q:"", cur:null,
@@ -244,7 +265,7 @@ async function loadNotes(){
     S.notes = await localNotes();
     if (S.q){ const q=S.q.toLowerCase();
       S.notes = S.notes.filter(n=>noteTitle(n).toLowerCase().includes(q)
-        || (n.body||"").toLowerCase().includes(q)
+        || MK.words(n.body).toLowerCase().includes(q)
         || (n.tags||[]).some(t=>t.includes(q))); }
     renderNotes();
   }

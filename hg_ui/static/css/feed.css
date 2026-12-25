@@ -119,11 +119,16 @@
   font-size:14px;color:var(--ink);box-shadow:0 6px 18px -6px rgba(12,12,21,.2);min-height:46px}
 .fab-opt span{font-size:17px}
 .fab-opt:active{transform:scale(.96)}
-mark.hl{border-radius:3px;padding:0 2px;background:transparent;box-decoration-break:clone;-webkit-box-decoration-break:clone}
-mark.hl-y{background:rgba(250,204,21,.55);box-shadow:inset 0 -2px 0 rgba(202,138,4,.55)}
-mark.hl-g{background:rgba(52,211,153,.45);box-shadow:inset 0 -2px 0 rgba(5,150,105,.5)}
-mark.hl-p{background:rgba(244,114,182,.4);box-shadow:inset 0 -2px 0 rgba(219,39,119,.5)}
-mark.hl-b{background:rgba(56,189,248,.42);box-shadow:inset 0 -2px 0 rgba(2,132,199,.5)}
+mark.hl{border-radius:3px;padding:0 2px;color:inherit;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.hl-y{background:var(--hl-y);box-shadow:inset 0 -2px 0 rgba(202,138,4,.55)}
+.hl-g{background:var(--hl-g);box-shadow:inset 0 -2px 0 rgba(5,150,105,.5)}
+.hl-p{background:var(--hl-p);box-shadow:inset 0 -2px 0 rgba(219,39,119,.5)}
+.hl-b{background:var(--hl-b);box-shadow:inset 0 -2px 0 rgba(2,132,199,.5)}
+.ik-r{color:var(--ik-r)}.ik-o{color:var(--ik-o)}.ik-g{color:var(--ik-g)}.ik-b{color:var(--ik-b)}.ik-v{color:var(--ik-v)}
+/* Both at once: the marker is thinned so the ink stays readable; its line below still says which marker. */
+.hl.ik{background:color-mix(in srgb, var(--hl) 24%, transparent)}
+.hl-y{--hl:var(--hl-y)}.hl-g{--hl:var(--hl-g)}.hl-p{--hl:var(--hl-p)}.hl-b{--hl:var(--hl-b)}
+mark.ik-r{color:var(--ik-r)}mark.ik-o{color:var(--ik-o)}mark.ik-g{color:var(--ik-g)}mark.ik-b{color:var(--ik-b)}mark.ik-v{color:var(--ik-v)}
 /* selection highlight toolbar */
 /* Highlight palette — vertical, docked to the right edge. Appears when text is
    selected; slides in from the right, out of the way of the text. */
@@ -131,23 +136,9 @@ mark.hl-b{background:rgba(56,189,248,.42);box-shadow:inset 0 -2px 0 rgba(2,132,1
   z-index:850;display:flex;align-items:center;opacity:0;pointer-events:none;
   transition:transform .28s cubic-bezier(.34,1.3,.4,1),opacity .2s}
 .hlbar.on{opacity:1;pointer-events:auto;transform:translateY(-50%) translateX(0)}
-.hlbar-panel{display:flex;flex-direction:column;align-items:center;gap:11px;
-  padding:15px 13px;background:linear-gradient(160deg,rgba(30,30,42,.97),rgba(20,20,28,.97));
-  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
-  border-radius:18px 0 0 18px;border-left:1px solid rgba(255,255,255,.06);
-  box-shadow:-12px 0 36px -12px rgba(12,12,21,.6)}
-.hl-swatch{width:32px;height:32px;border-radius:50%;border:2.5px solid rgba(255,255,255,.9);
-  cursor:pointer;padding:0;box-shadow:0 2px 8px rgba(0,0,0,.25),inset 0 1px 2px rgba(255,255,255,.4);
-  transition:transform .14s cubic-bezier(.34,1.5,.5,1)}
-.hl-swatch.y{background:#facc15} .hl-swatch.g{background:#34d399}
-.hl-swatch.p{background:#f472b6} .hl-swatch.b{background:#38bdf8}
-.hl-swatch:active{transform:scale(1.18)}
-.hlbar-sep{width:20px;height:1px;background:rgba(255,255,255,.12);margin:1px 0}
-.hl-erase{width:32px;height:32px;border-radius:50%;border:none;
-  background:rgba(255,255,255,.1);color:#e6e6ef;cursor:pointer;
-  display:flex;align-items:center;justify-content:center;transition:transform .14s,background .15s}
-.hl-erase svg{width:17px;height:17px}
-.hl-erase:active{transform:scale(1.12);background:rgba(255,255,255,.2)}
+.hlbar-panel{display:grid;grid-template-columns:44px 44px;gap:2px;padding:8px;background:var(--card);color:var(--ink);
+  border:1px solid var(--line);border-right:0;border-radius:18px 0 0 18px;box-shadow:var(--sh2)}
+.hlbar-panel .ink-b{width:44px}
 .pin-badge{position:absolute;top:9px;right:10px;font-size:12px;opacity:.85;line-height:1}
 /* CSS multi-column (column-count) filled columns top-to-bottom before moving
    right, which (a) reads out of newest-first order once there's more than one

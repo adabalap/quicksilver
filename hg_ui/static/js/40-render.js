@@ -61,7 +61,7 @@ function _cardHtml(n, ci, _firstPaint){
   // A checklist note, or a text note written as one: rows to tick, not the
   // raw "- [ ]" markers run together on one line.
   const its = n.note_type==="checklist"
-    ? (n.body||"").split("\n").map(l=>l.match(CHECK_LINE)).filter(m=>m && m[2] && m[2].trim())
+    ? MK.words(n.body).split("\n").map(l=>l.match(CHECK_LINE)).filter(m=>m && m[2] && m[2].trim())
     : checklistLines(n.body);
   const isCl = !!(its && (n.note_type==="checklist" || its.length));
   let bodyHtml, clProg="";

@@ -53,7 +53,7 @@ async function useTemplate(tid){
   if (!t) return;
   $("tplSheet").classList.remove("on");
   openEditor("new");
-  $("edText").value = t.body || "";
+  INKED.set(t.body || "");
   requestAnimationFrame(()=>{ autoGrow($("edText")); $("edText").focus(); });
 }
 async function deleteTemplate(tid){
@@ -215,10 +215,6 @@ function renderSettings(){
       <div class="set-item">
         <div class="set-t">Default new note</div>
         ${_setOpt("default_note_type", [{v:"text",label:"Text"},{v:"checklist",label:"Checklist"}])}
-      </div>
-      <div class="set-item">
-        <div class="set-t">Default highlight colour</div>
-        ${_setOpt("highlight_color", [{v:"y",label:"Yellow"},{v:"g",label:"Green"},{v:"p",label:"Pink"},{v:"b",label:"Blue"}])}
       </div>
       <div class="set-item">
         <div class="set-t">Search precision</div>

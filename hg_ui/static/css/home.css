@@ -110,3 +110,6 @@ body.ask-docked .fab{display:none}
   font-family:var(--fm);font-size:12px;font-weight:600;color:#9a6b1f}
 .offbar.on{display:block}
 body.offline .hdr{margin-top:26px}
+/* Sheets and the editor start under it: it lay over their Back and Save. Padding, not `top`:
+   the editor's height is set to the space above the keyboard. */
+body.offline :is(.sheet,.ed){padding-top:27px}

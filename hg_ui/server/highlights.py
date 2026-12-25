@@ -1,23 +1,17 @@
 """Highlight markers: invisible-character storage, stripping, and the one-time migration from the old ==text== form."""
 import re
 
+from . import marks
 from .core import notes_updated_trigger, log
 
 
 # ── Highlights ────────────────────────────────────────────────────────────────
-# Stored as INVISIBLE marker characters that never occur in real text — U+2063 + a colour
-# char … U+2063 U+2063 — so pasted code (`a == b`, `x=="y"`) can never be mistaken for one.
-# The old =={y}text== form is still read and is migrated once at startup. Keep in sync with
-# index.html and the agent's anchor.py.
-HL_COLOR_OF = {"\u2060": "y", "\u2061": "g", "\u2062": "p", "\u2064": "b"}
-HL_CHAR_OF = {v: k for k, v in HL_COLOR_OF.items()}
-HL_RE = re.compile(r"\u2063([\u2060\u2061\u2062\u2064])([\s\S]*?)\u2063\u2063|"
-                   r"(?<![=!<>])==\{([ygpb])\}(?![\s=])([\s\S]*?)(?<![\s=])==(?!=)")
+# What the marks are, and how a text looks without them, is marks.py. Here: the one-time migration of the
+# =={y}text== form, and short plain snippets.
+HL_CHAR_OF = dict(zip(marks.PAPER, marks._A))
+HL_RE = marks._PIECE
+strip_hl = marks.words
 _HL_CODE_SKIP = re.compile(r"(```[\s\S]*?```|`[^`\n]*`)|(?<![=!<>])==\{([ygpb])\}(?![\s=])([\s\S]*?)(?<![\s=])==(?!=)")
-
-def strip_hl(s: str) -> str:
-    out = HL_RE.sub(lambda m: m.group(2) if m.group(2) is not None else (m.group(4) or ""), s or "")
-    return re.sub("[\u2060-\u2064]", "", out)
 
 def _migrate_highlights(db) -> int:
     """One-time: =={c}text== -> invisible markers (code spans untouched). Keeps

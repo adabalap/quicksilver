@@ -1,11 +1,13 @@
 """Photos, voice notes, sketches and videos: upload, serve, edit, thumbnails, transcription requests."""
 import json
+import sqlite3
 import time
 from pathlib import Path
 from flask import jsonify, request, abort
 
 import mediastore as _ms
 
+from . import marks
 from .core import DB_PATH, _broadcast, app, get_db, log
 from .notes_common import _note_row
 
@@ -70,6 +72,8 @@ def add_attachment(nid):
         if ex:
             if ex["note_id"] != nid:
                 return jsonify({"error": "attachment id in use"}), 409
+            if ex["kind"] == "sketch" and request.form.get("replace") == "1":
+                return replace_attachment(cand)      # its first upload did arrive, the answer didn't; drawn on since
             return jsonify(_ms.public(ex)), 200
     n = db.execute("SELECT COUNT(*) FROM attachments WHERE note_id=?", (nid,)).fetchone()[0]
     if n >= MAX_ATTACH_PER_NOTE:
@@ -86,12 +90,19 @@ def add_attachment(nid):
     strokes = _ms.clean_strokes(meta.get("strokes")) if kind == "sketch" else None
     text = str(meta.get("transcript") or "")[:20000].strip()
     status = "done" if text else ("none" if meta.get("transcribe") is False else "pending")
-    db.execute(
-        "INSERT INTO attachments (id, note_id, kind, mime, filename, size, width, height, duration_s, "
-        "strokes, transcript, transcript_status, transcript_model) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (aid, nid, kind, mime, fn, size, _num(meta.get("width"), 1, 20000, int),
-         _num(meta.get("height"), 1, 20000, int), _num(meta.get("duration_s"), 0, 86400),
-         strokes, text, status, "browser" if text else None))
+    try:
+        db.execute(
+            "INSERT INTO attachments (id, note_id, kind, mime, filename, size, width, height, duration_s, "
+            "strokes, transcript, transcript_status, transcript_model) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (aid, nid, kind, mime, fn, size, _num(meta.get("width"), 1, 20000, int),
+             _num(meta.get("height"), 1, 20000, int), _num(meta.get("duration_s"), 0, 86400),
+             strokes, text, status, "browser" if text else None))
+    except sqlite3.IntegrityError:                  # the same upload twice at once: the other one was first
+        db.rollback()
+        ex = db.execute("SELECT * FROM attachments WHERE id=?", (aid,)).fetchone()
+        if not ex or ex["note_id"] != nid:
+            raise
+        return jsonify(_ms.public(ex)), 200
     db.commit()
     _note_changed(db, nid)
     _broadcast("attachment_added", {"id": aid, "note_id": nid, "kind": kind})
@@ -157,6 +168,9 @@ def delete_attachment(aid):
     db = get_db()
     row = _att_or_404(db, aid)
     db.execute("DELETE FROM attachments WHERE id=?", (aid,))
+    note = db.execute("SELECT body FROM notes WHERE id=?", (row["note_id"],)).fetchone()
+    if note and aid in marks.drawings(note["body"]):          # its place in the text goes with it
+        db.execute("UPDATE notes SET body=? WHERE id=?", (marks.without(note["body"], aid), row["note_id"]))
     db.commit()
     _ms.remove_files(DB_PATH, [row["filename"]])
     _note_changed(db, row["note_id"])

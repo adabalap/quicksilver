@@ -12,7 +12,6 @@ DEFAULT_PREFS = {
                                  # summary, so repeating it just adds noise.
     "brief_mode": "ondemand",    # ondemand | auto
     "default_note_type": "text", # text | checklist
-    "highlight_color": "y",      # default highlight colour
     # Semantic search: minimum cosine similarity (0-1) for a note to count as a
     # match. Higher = stricter/cleaner results (fewer loosely-related notes);
     # lower = looser/more inclusive. 0.30 is a good balance; drop toward 0.20 if
@@ -80,8 +79,6 @@ def user_settings():
             elif k == "brief_mode" and v in ("ondemand", "auto"):
                 prefs[k] = v
             elif k == "default_note_type" and v in ("text", "checklist"):
-                prefs[k] = v
-            elif k == "highlight_color" and v in ("y", "g", "p", "b"):
                 prefs[k] = v
             elif k in ("followups", "sms", "captures", "recall") and v in ("on", "off"):
                 prefs[k] = v

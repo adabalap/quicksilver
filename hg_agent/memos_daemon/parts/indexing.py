@@ -2,6 +2,7 @@
 import time, threading
 
 from ..logging_setup import log
+from ..marks import words as note_words
 
 
 class IndexingMixin:
@@ -52,7 +53,7 @@ class IndexingMixin:
         e = db.execute("SELECT title, summary FROM enrichments WHERE note_id=? "
                        "ORDER BY enriched_at DESC, rowid DESC LIMIT 1", (nid,)).fetchone()
         text = self.memos._embed_text((e["title"] if e else "") or "", tags,
-                                      (e["summary"] if e else "") or "", r["body"] or "")
+                                      (e["summary"] if e else "") or "", note_words(r["body"]))
         if text.strip():
             vec = self.embedder.encode(text, kind="passage")
             if vec is not None:

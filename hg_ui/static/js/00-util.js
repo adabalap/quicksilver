@@ -416,34 +416,24 @@ function relTime(iso){ if(!iso) return "";
   const h = Math.floor(m/60); if(h<24) return h+"h";
   const d = Math.floor(h/24); if(d<7) return d+"d";
   return new Date(iso).toLocaleDateString("en-IN",{day:"numeric",month:"short"}); }
-/* Highlights are stored as INVISIBLE marker characters that never occur in real text:
-   U+2063 + a colour char ... U+2063 U+2063. Pasted code (`a == b`, `x=="y"`) can therefore
-   never be mistaken for one. The old =={y}text== form is still read (the server migrates it).
-   Keep in sync with app.py and anchor.py. */
-const HL_OPEN = "\u2063", HL_CLOSE = "\u2063\u2063";
-const HL_CH = {y:"\u2060", g:"\u2061", p:"\u2062", b:"\u2064"};
-const HL_COL = {"\u2060":"y", "\u2061":"g", "\u2062":"p", "\u2064":"b"};
-const HL_SRC = String.raw`\u2063([\u2060\u2061\u2062\u2064])([\s\S]*?)\u2063\u2063|(?<![=!<>])==\{([ygpb])\}(?![\s=])([\s\S]*?)(?<![\s=])==(?!=)`;
-const HL_RE = new RegExp(HL_SRC, "gu");
-const hlText = (m,c1,t1,c2,t2) => t1!==undefined ? t1 : (t2||"");
 // A #tag, as the server reads one (server/words.py): whole in any script, hyphens kept, and only
 // where a "#" starts a word. JavaScript's \w is English letters only, so a Telugu tag was no tag here.
 const HASHTAG_RE = /(^|[^\p{L}\p{N}_/&#])#([\p{L}\p{M}\p{N}_\u200c\u200d-]+)/gu;
 const TAG_AT_CARET = /(^|\s)#([\p{L}\p{M}\p{N}_\u200c\u200d-]*)$/u;
-const bodyTags = body => [...new Set([...String(body||"").matchAll(HASHTAG_RE)].map(m=>m[2].toLowerCase().replace(/^[-_]+|[-_]+$/g,"")).filter(Boolean))];
+const bodyTags = body => [...new Set([...MK.words(body).matchAll(HASHTAG_RE)].map(m=>m[2].toLowerCase().replace(/^[-_]+|[-_]+$/g,"")).filter(Boolean))];
 // Today's date here, not in UTC: until 5:30 in the morning in India the two differ by a day.
 function localDay(d){ const p=n=>String(n).padStart(2,"0"); d = d || new Date(); return d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate()); }
 function plainPreview(body){
-  // Clean text for feed cards: drop #tags, ==highlight== markers, and md syntax.
-  return String(body||"")
-    .replace(HL_RE, hlText).replace(/[\u2060-\u2064]/g,"")   // unwrap highlights
+  // Clean text for feed cards: drop #tags, colours, drawings, and md syntax.
+  return MK.words(body)
     .replace(HASHTAG_RE,"$1")                          // hashtags
     .replace(/^#{1,6}\s+/gm,"")                        // heading marks
     .replace(/\*\*([^*]+)\*\*/g,"$1").replace(/\*([^*]+)\*/g,"$1")
     .replace(/`([^`]+)`/g,"$1")
     .trim();
 }
-function mdLite(t){
+/* `atts`: the note's attachments, for the drawings placed in its text. */
+function mdLite(t, atts){
   const src = String(t??"");
   // 1) Pull fenced code blocks out first so nothing inside them is transformed.
   const blocks = [];
@@ -460,9 +450,8 @@ function mdLite(t){
   s = s.replace(/`([^`\n]+)`/g,(m,c)=>{ inl.push('<code class="ic">'+c+'</code>'); return "\u0000I"+(inl.length-1)+"\u0000"; });
   s = s.replace(/^### (.+)$/gm,"<h3>$1</h3>").replace(/^## (.+)$/gm,"<h2>$1</h2>").replace(/^# (.+)$/gm,"<h1>$1</h1>");
   s = s.replace(/\*\*([^*]+)\*\*/g,"<strong>$1</strong>").replace(/\*([^*]+)\*/g,"<em>$1</em>");
-  // ==highlight==  or  =={y|g|p|b}coloured highlight== (may span lines)
-  s = s.replace(HL_RE, (m,c1,t1,c2,t2)=>`<mark class="hl hl-${HL_COL[c1]||c2||"y"}">${t1!==undefined ? t1 : t2}</mark>`)
-       .replace(/[\u2060-\u2064]/g,"");
+  // Highlighter, ink colours, and the drawings (one that is no longer in the note leaves nothing behind).
+  s = MK.pieces(s).replace(/[ \t]*!\[drawing\]\(att:(\w+)\)[ \t]*/g, (m,id)=>{ const a = (atts||[]).find(x=>x.id===id); return a ? inkFigure(a) : ""; });
   s = s.replace(/^&gt; (.+)$/gm,"<blockquote>$1</blockquote>")
        .replace(/(<blockquote>[\s\S]*?<\/blockquote>\n?)+/g,m=>"<blockquote>"+m.replace(/<\/?blockquote>/g,"").replace(/\n/g,"<br/>")+"</blockquote>");
   // 3) Lists: "- " bullets, "1. " numbers, "- [ ] " / "- [x] " checkboxes,
@@ -472,12 +461,12 @@ function mdLite(t){
   // 3b) Linkify bare URLs (http/https). Runs on already-escaped text, so we match
   //     the escaped form and skip anything already inside a tag attribute. Links
   //     open in a new tab; long URLs wrap via CSS (.ntext overflow-wrap).
-  s = s.replace(/(^|[^"'=>])(https?:\/\/[^\s<]+[^\s<.,;:!?)\]}])/g,
+  s = s.replace(/(^|[^"'=>]|<(?:mark|span) class="[^"]*">)(https?:\/\/[^\s<]+[^\s<.,;:!?)\]}])/g,
     (m,pre,url)=>`${pre}<a class="nlink" href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`);
   // 4) Paragraphs: blank line → new paragraph; single newline → break. Block
   //    elements (headings, lists, quotes, code) stand on their own even with no
   //    blank line around them, and a line's leading indent (Tab) is kept.
-  const BLOCK = /^\s*(<(h1|h2|h3|ul|ol|pre|blockquote|div)\b|\u0000B)/;
+  const BLOCK = /^\s*(<(h1|h2|h3|ul|ol|pre|blockquote|div|figure)\b|\u0000B)/;
   s = s.split(/\n{2,}/).map(p=>{
     if (!p.trim()) return "";
     let out = "", buf = [];
@@ -719,7 +708,7 @@ const CHECK_LINE = /^\s*-?\s*\[([ xX])\]\s?(.*)$/;
 // A text note written as a checklist (two or more "- [ ]" lines, at least half
 // of its lines): its card shows rows to tick, not the raw markers on one line.
 function checklistLines(body){
-  const lines = String(body || "").split("\n").filter(l => l.trim());
+  const lines = MK.words(body).split("\n").filter(l => l.trim());
   const its = lines.map(l => l.match(CHECK_LINE)).filter(m => m && m[2] && m[2].trim());
   return (its.length >= 2 && its.length * 2 >= lines.length) ? its : null;
 }
@@ -758,12 +747,12 @@ const noteTitle = n => {
   if (n.enrichment?.title) return n.enrichment.title;
   // For a checklist, use the first real item text (strip checkbox markup);
   // for a text note, the first non-empty line.
-  const lines = (n.body||"").split("\n");
+  const lines = MK.words(n.body).split("\n");
   for (const l of lines){
     const m = l.match(/^\s*-?\s*\[[ xX]\]\s?(.*)$/);
     // Formatting marks are not the title: "# Groceries" is "Groceries",
     // "- milk" is "milk", "**Plan**" is "Plan".
-    const t = (m ? m[1] : l).replace(HL_RE, hlText).replace(/[\u2060-\u2064]/g,"")
+    const t = (m ? m[1] : l)
       .replace(/^\s*(#{1,3}\s+|>\s+|-\s+|\d{1,3}[.)]\s+)/, "").replace(/\*\*([^*]+)\*\*|\*([^*]+)\*/g, "$1$2").trim();
     if (t) return cutWords(t, 60);
   }

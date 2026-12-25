@@ -2,7 +2,7 @@
 
 > **Running on a phone?** Run hg_ui as a supervised service (survives closing the terminal, restarts on crash, starts at boot): see [`ops/termux/README.md`](../ops/termux/README.md).
 
-Version **1.9.1**. A Progressive Web App on Flask + SQLite. You write the way you would on paper: messy, fast, unpunctuated.
+Version **1.10.0**. A Progressive Web App on Flask + SQLite. You write the way you would on paper: messy, fast, unpunctuated.
 A local AI agent ([hg_agent](../hg_agent/README.md)) reads each note on your phone and quietly adds a title, tags, a summary,
 related notes, the tasks buried in the text and the dates that belong on a calendar. Later you can ask your notes a question
 in plain language and get an answer drawn only from what you wrote, with the exact notes cited.
@@ -59,6 +59,20 @@ and after a second time never. Close four in a row and the line keeps quiet for 
 the language model, and shows nothing at all with a model other than multilingual-e5-small, whose scores were measured for
 this. The table `recalls` holds which note was shown and what you did with it, never your text. Switch and score: **Settings, Notes**.
 
+### Colours and drawings
+**Colours.** Select text, in the editor or in an open note, and a row appears: five text colours, four highlighters, an eraser.
+They go on a letter, a word or a sentence, one of each kind together, and the same one again takes it off. A Telugu letter is never cut
+in two. The colours are chosen for light and dark notes, so there is no free picker: on every note theme they stay readable.
+
+**Drawings.** The pen button in the editor opens the pad and puts what you draw on a line of its own under the cursor's line.
+While writing it shows as a label **Drawing**; in the note it is the picture, on the note's own paper. Tap either to change it.
+Taken out of the text it stays in the note, above the text, until you delete it there. What the agent reads in it is under the text.
+
+Both are part of the text and invisible to everything that reads words: search, Ask, the agent and its models never see them, and
+changing only them runs nothing. When the agent tidies a note they move along with their words (`marks.py`, the same file in the
+app and the agent). The editor is still a plain text box, so keyboards and autocorrect work as everywhere; the colours are drawn
+behind it, and if that layer ever breaks a line differently from the box, it is switched off and the letters are plain.
+
 ### Capture from anywhere
 The **+** button adds text, a checklist, 🎙 voice, 📷 photo, 🎬 video or ✏️ sketch. Long-press the app icon for **New note, Voice,
 Photo or Ask**. Share text, photos or audio from any app and they arrive as a note; if you are offline, shared text is saved
@@ -105,8 +119,7 @@ Automatic safety copies cover the database only; `hg_ui backup` includes attachm
 ### Other things worth knowing
 Your week (a Sunday digest), possible duplicates (you choose what to keep), task follow-through (week-old tasks raised, at most
 three, each with one suggested move and Undo), System health (agent, engine in use, versions, queue, storage, backups), share and
-export (Markdown, PDF via print, copy), highlights (stored as invisible markers, so pasted code like `a == b` is never mistaken
-for one).
+export (Markdown, PDF via print, copy), and a page of everything you highlighted.
 
 ## Settings you can change in the app
 
@@ -119,7 +132,6 @@ Stored in the database; they take effect at once.
 | `summary_min_words` | `100` | In `long` mode, notes shorter than this are their own summary. |
 | `brief_mode` | `ondemand` | `ondemand` (daily brief when you ask) or `auto`. |
 | `default_note_type` | `text` | `text` or `checklist` for a new note. |
-| `highlight_color` | `y` | Default highlight colour. |
 | `search_min_similarity` | `0.30` | How close a note must be to count as a search match. Raise toward 0.40 if unrelated notes appear; lower toward 0.20 if search feels strict. |
 | `ask_min_similarity` | `0.20` | Looser on purpose for Ask: an extra excerpt is harmless, a missed one is fatal. |
 | `notify_muted` | `0` | `1` mutes in-app notifications even if the browser permission is granted. |
@@ -160,14 +172,14 @@ Every script and stylesheet URL carries a build token (`?v=…`) the server fill
 |---|---|
 | Helpers, themes, offline store, network | `00-util`, `10-store` |
 | Home strips (incl. bills), Ask, lists, graph | `20-home`, `30-ask`, `40-render`, `45-graph` |
-| Note detail, operations, editor | `50-detail`, `55-notes` (rename, patch), `60-editor` |
+| Note detail, operations, editor | `05-marks` (the text's colours and drawings), `50-detail`, `55-notes` (rename, patch), `60-editor`, `64-ink` |
 | Live updates, media, settings | `65-realtime`, `70-media`, `72-attachments`, `74-settings` |
 | Views, filters, share, insights, story | `76-views` (tags menu), `80-filters`, `82-share`, `84-insights`, `86-story` |
 | Events, dashboard and settings screen, boot | `90-events`, `91-ui`, `92-pulse`, `99-boot` |
 
 The server is the `server/` package, one module per area (importing registers routes; dependencies run one way,
 `structure_test.py` checks). `core` (app, DB, SSE), `dbinit` (schema and migrations), `notes_common`/`routes_notes` (notes API,
-incl. `user_title`), `actions` (tasks, reminders), `bills` (list, add, paid, scan, forget), `home`, `dashboard`, `settings`,
+incl. `user_title`), `marks` (colours and drawings in the text), `actions` (tasks, reminders), `bills` (list, add, paid, scan, forget), `home`, `dashboard`, `settings`,
 `search`, `ask`, `story`, `attachments`, `importexport`, `trash`, `followups`, `insights`, `system`, `cli`.
 
 ## Tests and speed
@@ -176,6 +188,9 @@ incl. `user_title`), `actions` (tasks, reminders), `bills` (list, add, paid, sca
 python structure_test.py   python smoke_test.py    python feature_test.py   python e2e_test.py
 python ui_polish_test.py   python ui_load_test.py  python bills_test.py     python followups_test.py
 python media_test.py       python video_test.py       python retrieval_test.py  python queue_test.py   python migration_test.py   node boot_test.js
+python offline_test.py       # written offline: arrives once, in order, whatever the server answers
+python back_test.py          # the phone's Back button: one press, one layer
+python marks_test.py   python ink_test.py   # colours and drawings: the rules, and the screen
 python saved_inbox_test.py   # Saved from Medha: every choice creates exactly what it says, and can be undone
 python3 tools/perf.py --url http://127.0.0.1:5230     # times every screen's request; flags anything over 250 ms
 python3 tools/perf.py --seed 3000                     # builds a throwaway database of that size and times it
@@ -191,6 +206,7 @@ python3 tools/perf.py --seed 3000                     # builds a throwaway datab
 | **1.6.4** | Version kept in step with the agent (Now brief fix) |
 | **1.6.5** | Version kept in step with the agent (longer Now brief) |
 | **1.6.6** | Version kept in step with the agent (full Now brief) |
+| **1.10.0** | **Colours and drawings in the text.** Select any part of a word, a word or a sentence, while writing or in an open note: five text colours beside the four highlighters. The pen button puts a drawing between two lines, at the cursor; tap it to change it. Both work offline, print, survive a backup and the agent's tidying, and neither starts the AI. Fixed on the way: highlighting a word that occurs twice always marked the first one; a word coloured in part was not found by search; highlights were lost when you accepted a tidied version; restoring a backup doubled photo-only notes; what you wrote offline was thrown away when the server answered "busy" or with an error while syncing, and waited for the next lost connection if you had closed the app; offline, the banner covered Back and Save; on a busy phone, closing one page could close the one you had just opened, and some Back presses did nothing; "Agent off" cut the app's name. The setting "Default highlight colour" is gone: it did nothing. The search index is rebuilt once, by itself. |
 | **1.9.1** | Released with hg_agent 1.9.1 (ready for Medha 0.34 and 0.35; `hg_agent compare-search`). |
 | **1.9.0** | **Older notes while you write.** Pause, and one line may name an older note about the same thing; tap to read it without leaving yours. Of 46 made-up drafts with such a note it showed the right one for 33, never a wrong one, and nothing for all 32 without. Also: the "Saved" banner no longer covers the words of a new note while you type, and the empty strip above the formatting bar is gone. |
 | **1.8.1** | **Changed your mind?** says what it asks, and a change does nothing until you say Yes: before, a guess nobody had confirmed already stood at the top of both notes and was told to Ask. The number on the card counts everything that waits. |

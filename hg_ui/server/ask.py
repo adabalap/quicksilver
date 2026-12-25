@@ -4,6 +4,7 @@ import re
 from flask import jsonify, request
 
 from . import askq, changes, when
+from .marks import words as note_words
 from .core import _broadcast, _nanoid, _now, app, get_db, local_day
 from .words import WORD, words as all_words
 from .notes_common import _note_row
@@ -67,7 +68,7 @@ def _ask_excerpt(n: dict) -> dict:
     condensed — else the raw body), trimmed to MAX_ASK_EXCERPT_CHARS."""
     enr = n.get("enrichment") or {}
     title = (enr.get("title") or "").strip()
-    body = (n.get("body") or "").strip()
+    body = note_words(n.get("body")).strip()
     if not title:
         title = (body[:48] + "…") if len(body) > 48 else (body or "Untitled note")
     text = (enr.get("summary") or "").strip() or body
@@ -220,7 +221,7 @@ _OPEN_LINE = re.compile(r"^\s*(?:[-*+]\s*)?(?:\[ \]|☐)\s+(.+)$", re.M)
 def _note_snippet(text: str, terms: list) -> str:
     """The sentence of the note with most of the asked words (the note's start if none)."""
     best, best_k = "", -1
-    for part in _split_sents(_HASHTAG.sub(" ", text or "")) or [""]:
+    for part in _split_sents(_HASHTAG.sub(" ", note_words(text))) or [""]:
         part = re.sub(r"\s{2,}", " ", part).strip()
         if not part:
             continue
@@ -241,7 +242,7 @@ def _open_items(db, nid: str, body: str) -> list:
         else:
             items.append(r["text"])
     seen = {norm(t) for t in items} | closed
-    for t in _OPEN_LINE.findall(body or ""):
+    for t in _OPEN_LINE.findall(note_words(body)):
         if norm(t) and norm(t) not in seen:
             seen.add(norm(t)); items.append(t.strip())
     return items
@@ -295,9 +296,9 @@ def _judge(db, qp: dict, ids: list, rinfo: dict, intent: str, standout=None, mea
             ak = db.execute("SELECT text FROM note_aka WHERE note_id=?", (nid,)).fetchone()
         except Exception:
             ak = None
-        text = " ".join([(title[0] if title else "") or "", r["body"] or "", " ".join(tags), tr, (ak[0] if ak else "") or ""])
+        text = " ".join([(title[0] if title else "") or "", note_words(r["body"]), " ".join(tags), tr, (ak[0] if ak else "") or ""])
         hit, total, terms = askq.coverage(groups, text)
-        rows[nid] = {"hit": hit, "total": total, "terms": terms, "body": r["body"] or "",
+        rows[nid] = {"hit": hit, "total": total, "terms": terms, "body": note_words(r["body"]),
                      "date": r["created_at"] or ""}
     any_kw = any(v["hit"] for v in rows.values())
     sims = [(rinfo.get(i) or {}).get("sim") for i, v in rows.items() if v["hit"]]
@@ -499,7 +500,7 @@ def ask_notes():
         if row:
             ex = _ask_excerpt(_note_row(row))
             if mode == "write":
-                full = (row["body"] or "").strip()
+                full = note_words(row["body"]).strip()
                 ex["text"] = full[:MAX_WRITE_EXCERPT_CHARS] + ("…" if len(full) > MAX_WRITE_EXCERPT_CHARS else "")
             ri = rinfo.get(nid) or {}
             # The best-matching PASSAGE is the evidence, not the note's summary
