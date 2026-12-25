@@ -2,7 +2,7 @@
 
 > **Running on a phone?** Run hg_ui as a supervised service (survives closing the terminal, restarts on crash, starts at boot): see [`ops/termux/README.md`](../ops/termux/README.md).
 
-Version **1.9.0**. A Progressive Web App on Flask + SQLite. You write the way you would on paper: messy, fast, unpunctuated.
+Version **1.9.1**. A Progressive Web App on Flask + SQLite. You write the way you would on paper: messy, fast, unpunctuated.
 A local AI agent ([hg_agent](../hg_agent/README.md)) reads each note on your phone and quietly adds a title, tags, a summary,
 related notes, the tasks buried in the text and the dates that belong on a calendar. Later you can ask your notes a question
 in plain language and get an answer drawn only from what you wrote, with the exact notes cited.
@@ -191,6 +191,7 @@ python3 tools/perf.py --seed 3000                     # builds a throwaway datab
 | **1.6.4** | Version kept in step with the agent (Now brief fix) |
 | **1.6.5** | Version kept in step with the agent (longer Now brief) |
 | **1.6.6** | Version kept in step with the agent (full Now brief) |
+| **1.9.1** | Released with hg_agent 1.9.1 (ready for Medha 0.34 and 0.35; `hg_agent compare-search`). |
 | **1.9.0** | **Older notes while you write.** Pause, and one line may name an older note about the same thing; tap to read it without leaving yours. Of 46 made-up drafts with such a note it showed the right one for 33, never a wrong one, and nothing for all 32 without. Also: the "Saved" banner no longer covers the words of a new note while you type, and the empty strip above the formatting bar is gone. |
 | **1.8.1** | **Changed your mind?** says what it asks, and a change does nothing until you say Yes: before, a guess nobody had confirmed already stood at the top of both notes and was told to Ask. The number on the card counts everything that waits. |
 | **1.8.0** | Search, Ask and related notes read Telugu by meaning: a question in English finds the note written in Telugu, and the other way round. In Ask, a note that matches by meaning alone counts by what its score means, not only when it beats the notes sharing a word. The search model's own cut-off is used until you move the slider in Settings. |
