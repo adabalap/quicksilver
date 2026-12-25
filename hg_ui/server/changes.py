@@ -3,16 +3,16 @@
 "Decided to keep the Duster" (2025) and "selling the Duster in January" (now) are
 both true records of what was thought at the time, and the newer one is the current
 state. The agent spots such pairs in the background and stores what changed, in the
-two notes' own words. The app shows it on both notes and on the dashboard, and Ask
-tells the model that the older note was overtaken. Nothing is edited or hidden.
+two notes' own words. The dashboard asks about it. Until the person says Yes that is all
+that happens: a guess must not colour an answer or stand at the top of a note. After a
+Yes both notes carry it, and Ask tells the model that the older one was overtaken.
+Nothing is edited or hidden.
 """
 import sqlite3
 
 from flask import abort, jsonify
 
 from .core import _broadcast, _now, app, get_db
-
-LIVE = ("pending", "ok")          # shown on the notes and used by Ask; 'none'/'dismissed' are not
 
 _TITLE = ("COALESCE(NULLIF(TRIM(n.user_title),''), (SELECT title FROM enrichments WHERE note_id=n.id "
           "ORDER BY enriched_at DESC, rowid DESC LIMIT 1), SUBSTR(n.body,1,48))")
@@ -32,8 +32,8 @@ def _rows(db, where, params=(), limit=20):
 
 
 def for_note(db, nid):
-    """The changes this note takes part in, as either side."""
-    return _rows(db, "c.status IN ('pending','ok') AND (c.old_id=? OR c.new_id=?)", (nid, nid), 6)
+    """The confirmed changes this note takes part in, as either side."""
+    return _rows(db, "c.status='ok' AND (c.old_id=? OR c.new_id=?)", (nid, nid), 6)
 
 
 def overtaken(db, ids):
@@ -42,7 +42,7 @@ def overtaken(db, ids):
     if not ids:
         return {}
     out = {}
-    for r in _rows(db, f"c.status IN ('pending','ok') AND c.old_id IN ({','.join('?' * len(ids))})", ids, 40):
+    for r in _rows(db, f"c.status='ok' AND c.old_id IN ({','.join('?' * len(ids))})", ids, 40):
         out.setdefault(r["old_id"], r)     # rows are newest first
     return out
 
@@ -50,7 +50,8 @@ def overtaken(db, ids):
 @app.route("/api/changes", methods=["GET"])
 def changes_list():
     """What the dashboard asks about: changes nobody has confirmed or dismissed yet."""
-    return jsonify({"items": _rows(get_db(), "c.status='pending'", (), 5)})
+    rows = _rows(get_db(), "c.status='pending'", (), 200)
+    return jsonify({"items": rows[:5], "count": len(rows)})
 
 
 @app.route("/api/changes/<int:cid>/<any(ok,dismiss,undo):act>", methods=["POST"])

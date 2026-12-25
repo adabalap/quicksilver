@@ -494,9 +494,10 @@ async function loadChanges(){
   let r; try { r = await api("/changes"); } catch(e){ return; }
   const x = (r.items||[])[0];                      // one at a time: it is a question, not a list
   if (!x){ morph(host, ""); return; }
-  morph(host, `<div class="db-h">Changed your mind?${r.items.length>1?`<span>${r.items.length}</span>`:""}</div>
+  morph(host, `<div class="db-h">Changed your mind?${r.count>1?`<span>${r.count}</span>`:""}</div>
     <div class="fu" data-chg-card="${x.id}"><div class="fu-i">
       ${x.topic?`<div class="chg-top">${esc(x.topic)}</div>`:""}
+      <p class="chg-why">Does the newer note replace the older one? If it does, Ask will use the newer one.</p>
       <div class="chg-p">
         <button type="button" class="chg-r was" data-pact="open" data-id="${esc(x.old_id)}"><i>${esc(askDate(x.old_at))}</i><b>${esc(x.before)}</b></button>
         <button type="button" class="chg-r now" data-pact="open" data-id="${esc(x.new_id)}"><i>${esc(askDate(x.new_at))}</i><b>${esc(x.after)}</b></button>

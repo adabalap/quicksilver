@@ -88,6 +88,7 @@
 
 /* Changed your mind: then, and now */
 .chg-top{font:var(--m3-title-m);color:var(--ink)}
+.chg-why{font:var(--m3-body-m);color:var(--ink2);margin:2px 0 0}
 .chg-p{margin:10px 0 4px;padding-left:20px}
 .chg-r.was::after{content:"";position:absolute;left:-15px;top:21px;bottom:-9px;width:2px;background:var(--line2)}
 .chg-r{appearance:none;display:block;position:relative;width:100%;text-align:left;border:0;background:none;color:var(--ink);padding:4px 0 8px;cursor:pointer}

@@ -54,6 +54,28 @@ TO = {"id": "a", "title": "", "body": "కారు ఇంకా రెండే
 TN = {"id": "b", "title": "", "body": "కారు జనవరిలో అమ్మేస్తున్నాను కొత్తది చూస్తున్నాను", "at": "2026-01-01T00:00:00.000Z"}
 check("it works in Telugu", evolve.parse(json.dumps({"changed": True, "topic": "కారు", "before": "కారు రెండేళ్ళు ఉంచాలి", "after": "కారు జనవరిలో అమ్మేస్తున్నాను"}, ensure_ascii=False), TO, TN) is not None)
 
+
+print("\n▸ Both must be about the same thing")
+EX = {"id": "x", "title": "Exide warranty", "body": "Exide battery registered for a paperless warranty, card kept in the car file", "at": "2026-08-23T00:00:00.000Z"}
+AM = {"id": "y", "title": "Payment due", "body": "Payment on the Amex card ending 1006 is due", "at": "2026-12-23T00:00:00.000Z"}
+bad = json.dumps({"changed": True, "topic": "Payment due", "before": "Exide battery registered for a paperless warranty", "after": "Payment on the Amex card ending 1006 is due"})
+check("a warranty and a card bill are not a change of mind, whatever the model says", evolve.parse(bad, EX, AM) is None)
+check("…also when the search model links the two notes: both are in English", evolve.parse(bad, EX, AM, True) is None)
+same = evolve.same_subject
+check("words any two sentences share don't count: days, amounts, 'payment', 'booked'",
+      not same("carnatic classes on Saturday", "Saturday brunch with the team") and not same("wake up at 5 for meditation", "meeting with Rajesh at 5")
+      and not same("Electricity payment due in January", "Amex payment due in January") and not same("ఇల్లు శుభ్రం చేయాలి", "బిల్లు కట్టాలి"))
+check("the thing itself does", same("offsite on 12 March", "offsite moved to 26 March") and same("ఉదయం ఐదుకి నడక", "నడక సాయంత్రానికి మార్చాను"))
+check("a Telugu and an English sentence have no word in common: the notes must be linked", not same("కారు ఇంకా రెండేళ్ళు ఉంచాలి", "selling the car in January") and same("కారు ఇంకా రెండేళ్ళు ఉంచాలి", "selling the car in January", True))
+
+print("\n▸ Whose words they are")
+for t in ("Your Exide Battery is registered for a Paperless Warranty", "Payment on your Amex Card ending 1006 is due", "Dear Customer, bill of Rs 840 generated. I agree to nothing.",
+          "Thank you for shopping with us, the parcel has left the warehouse", "మీ కరెంటు బిల్లు గడువు జనవరి 5"):
+    check(f"a message: {t[:44]}", evolve.received(t))
+for t in ("Decided to keep the Duster for two more years", "I told Ravi: your plan is fine, go on", "నాకు మీ పుస్తకం నచ్చింది", "Exide battery replaced, 5500, warranty 4 years",
+          "Offsite plan. " + "Day one is planning and day two is a long walk by the lake. " * 6 + "Bring your own towels.", "See https://shop.example/your/order for the Duster parts"):
+    check(f"the person's own: {t[:44]}", not evolve.received(t))
+
 PWA = os.path.abspath(os.path.join(HERE, "..", "hg_ui", "app.py"))
 if not os.path.exists(PWA): print("hg_ui not found — skipped"); sys.exit(1 if F else 0)
 tmp = tempfile.mkdtemp(); dbp = os.path.join(tmp, "n.db"); os.environ["QS_DB"] = dbp
@@ -98,6 +120,61 @@ db.execute("UPDATE notes SET body=body||' Or maybe in February.' WHERE id='new'"
 check("editing the note compares it again", ("old", "new") in {(o["id"], x["id"]) for o, x, _ in evolve.candidates(db, now, 10)})
 db.execute("UPDATE note_changes SET status='dismissed' WHERE new_id='new'"); db.commit()
 check("…unless the person has already answered", ("old", "new") not in {(o["id"], x["id"]) for o, x, _ in evolve.candidates(db, now, 10)})
+
+print("\n▸ Kept messages are not compared")
+def forget(*ids):
+    for i in ids:
+        db.execute("DELETE FROM notes WHERE id=?", (i,))
+        for t in ("enrichments", "tags"): db.execute(f"DELETE FROM {t} WHERE note_id=?", (i,))
+        db.execute("DELETE FROM note_changes WHERE old_id=? OR new_id=?", (i, i)); db.execute("DELETE FROM relationships WHERE note_id_a=? OR note_id_b=?", (i, i))
+    db.commit()
+c0 = lambda **k: {(o["id"], x["id"]) for o, x, _ in evolve.candidates(db, now, 50, **k)}
+mk("m_old", "Your Duster insurance is due on 5 August, renew the Duster policy", 120, "Duster insurance due", ["car"]); mk("m_new", "Your Duster insurance is renewed for the Duster policy year", 1, "Duster insurance renewed", ["car"])
+check("neither as the older nor as the newer note", not any("m_old" in p or "m_new" in p for p in c0()), c0())
+mk("s_new", "Selling price for the Duster on Spinny is 4 lakhs", 2, "Duster price", ["car"])
+check("(a note like this is compared)", any(n == "s_new" for _, n in c0()), c0())
+db.execute("CREATE TABLE IF NOT EXISTS saved_captures (fp TEXT PRIMARY KEY, note_id TEXT, decision TEXT)")
+cols = {r[1] for r in db.execute("PRAGMA table_info(saved_captures)")}
+extra = {k: v for k, v in (("origin", ""), ("title", ""), ("body", "")) if k in cols}
+def saved(fp, nid, how): db.execute(f"INSERT OR REPLACE INTO saved_captures (fp, note_id, decision{''.join(', '+k for k in extra)}) VALUES (?,?,?{',?'*len(extra)})", (fp, nid, how, *extra.values())); db.commit()
+saved("f1", "s_new", "append"); check("a note a message was only added to is still the person's", any(n == "s_new" for _, n in c0()))
+saved("f1", "s_new", "note"); check("one made from a save, a text or a share is not", not any(n == "s_new" for _, n in c0()), c0())
+db.execute("DELETE FROM saved_captures"); forget("m_old", "m_new", "s_new")
+
+print("\n▸ Across the two languages, and on the search model's own scale")
+mk("te_old", "ఇల్లు రెండేళ్ళు అద్దెకు ఇవ్వాలని నిర్ణయించాను", 200, "ఇల్లు అద్దెకు"); mk("en_new", "Selling the house, spoke to the broker today", 1, "House sale")
+rel_ = lambda s: (db.execute("INSERT OR REPLACE INTO relationships (note_id_a, note_id_b, score) VALUES ('en_new','te_old',?)", (s,)), db.commit())
+rel_(0.40)
+check("a Telugu note linked to an English one is compared when the model reads both", ("te_old", "en_new") in c0(min_rel=0.36, across=True))
+check("…not with a model that doesn't, and not below its cut-off", ("te_old", "en_new") not in c0(min_rel=0.36) and ("te_old", "en_new") not in c0(min_rel=0.45, across=True))
+from memos_daemon import embed_models as em, embeddings as E
+class Emb:
+    tag, dim, profile = em.E5 + "/c1", 384, E.profile_for(em.E5 + "/c1")
+    def available(self): return False
+d.embedder = Emb(); d.gemma = G(json.dumps({"changed": True, "topic": "house", "before": "ఇల్లు రెండేళ్ళు అద్దెకు ఇవ్వాలని", "after": "Selling the house"}, ensure_ascii=False))
+while d._changes_batch(limit=9): pass
+got = db.execute("SELECT status FROM note_changes WHERE old_id='te_old' AND new_id='en_new'").fetchone()
+check("the agent uses its model's cut-off (0.36, not 0.45) and keeps the change", got and got[0] == "pending", got and tuple(got))
+
+print("\n▸ Questions asked before the checks were this strict")
+mk("ex", "Your Exide Battery is registered for a Paperless Warranty", 124, "Exide warranty", ["home"]); mk("am", "Payment on your Amex Card ending 1006 is due", 2, "Payment due", ["home"])
+mk("g1", "Joining the gym at Kukatpally from June", 150, "Gym"); mk("g2", "Cancelled the gym, walking in the park", 2, "No gym"); mk("w1", "Carnatic classes every week from Saturday", 90, "Carnatic")
+put = lambda o, n, b, a, st="pending": (db.execute("INSERT OR REPLACE INTO note_changes (old_id, new_id, topic, before_text, after_text, status) VALUES (?,?,?,?,?,?)", (o, n, "t", b, a, st)), db.commit())
+put("ex", "am", "Your Exide Battery is registered for a Paperless Warranty", "Payment on your Amex Card ending 1006 is due")
+put("g1", "g2", "Joining the gym at Kukatpally", "Cancelled the gym"); put("w1", "g2", "Carnatic classes every week", "Walking in the park")
+put("w1", "am", "Carnatic classes every week", "Payment on your Amex Card", "ok")
+st_ = lambda o, n: db.execute("SELECT status FROM note_changes WHERE old_id=? AND new_id=?", (o, n)).fetchone()[0]
+class Off(G):
+    def background_ok(self): return False
+d._changes_rechecked = False; d.gemma = Off("x"); d._changes_batch()
+check("the warranty and the card bill are withdrawn, and so are two different things", st_("ex", "am") == "none" and st_("w1", "g2") == "none")
+check("a real one keeps waiting, in one language or across two", st_("g1", "g2") == "pending" and st_("te_old", "en_new") == "pending")
+check("one the person answered is never touched", st_("w1", "am") == "ok")
+check("it needs no model, so it doesn't wait for Medha", not d.gemma.calls)
+put("w1", "g2", "Carnatic classes every week", "Walking in the park"); d._changes_batch()
+check("once a run is enough: new ones pass the same checks before they are asked", st_("w1", "g2") == "pending")
+forget("ex", "am", "g1", "g2", "w1", "te_old", "en_new")
+d.embedder = None
 
 print("\n▸ It doesn't keep looking when there is nothing new")
 d.gemma = G('{"changed": false}')
