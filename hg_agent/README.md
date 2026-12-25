@@ -2,7 +2,7 @@
 
 > **Running on a phone?** Run hg_agent as a supervised service (survives closing the terminal, restarts on crash, starts at boot): see [`ops/termux/README.md`](../ops/termux/README.md).
 
-Version **1.7.1**. A small Python daemon that reads your notes in the Quicksilver (hg_ui) database and quietly adds what
+Version **1.7.2**. A small Python daemon that reads your notes in the Quicksilver (hg_ui) database and quietly adds what
 makes them useful: a title, tags, a summary, links to related notes, the tasks and dates buried in the text, a cleaned-up
 rewrite of short prose, and text pulled out of photos and voice notes. It answers questions about your notes, writes longer
 pieces from them, reads bills from your messages, and keeps Medha's Now brief and notifications in step with what needs you.
@@ -237,6 +237,7 @@ python tools/gen_config_doc.py --check      # every setting is documented and th
 | **1.6.4** | Medha's Now brief holds a slot for the best dated reminder and the longest-waiting task, so a run of bills no longer pushes them out |
 | **1.6.5** | The Now brief lists up to 12 rows (`medha_brief_max_items`), up to 5 actions and 5 undated reminders, each opening its own note; "+N more" appears only beyond that |
 | **1.6.6** | Every item in the Now brief is its own row that opens its note (up to 50, 25 actions, 20 undated reminders); if Medha trims a long list the agent posts what it accepts plus one "+N more" row |
+| **1.7.2** | The log gives the reason Medha isn't used for embeddings once, not every 15 minutes. |
 | **1.7.1** | Reads #tags as the app does (whole in Telugu, hyphens and spaces kept), so a re-run no longer cuts them. Stops re-reading the notebook every minute to look for changed decisions once every pair is compared. A refused daily thought no longer makes the old one look new. Notes are dated for the model on your own day, not UTC's. |
 | **1.7.0** | Notices when a new note changes what an earlier one said (`evolve.py`, setting `changes_enabled`): one narrow model question per close pair, the answer checked against both notes' own words. The daily brief is one thought and one question, checked against the notes (`daybrief.py`); dates, amounts and tasks are the app's job now. Background work waits for Medha instead of loading the built-in model. With `embed_provider: auto`, search moves to Medha's multilingual model once Medha has been up for an hour, and an index built with Medha is no longer thrown away when Medha is down at start-up. Whole Telugu words in related notes, duplicates and search words |
 | **1.6.18** | Search words for every note, in the background: other words for its topic and the shorthand it uses with full forms (one short model call per note, checked: shorthand the note doesn't contain is dropped), stored in `note_aka` and added to the note's passages, plus one whole-note passage in the agent's words. Setting `about_enabled` |

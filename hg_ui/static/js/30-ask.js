@@ -74,6 +74,7 @@ async function askQuestion(question, follow, scope, opts){
     turn.id = res.request_id;
     turn.retrieved = res.retrieved || [];
     turn.window = res.window || null;
+    turn.period = res.period || null;
     turn.scope = res.scope || null;
     turn.notes = Array.isArray(res.notes) ? res.notes : null;
     turn.intent = res.intent || null;
@@ -354,9 +355,12 @@ function askNotesHtml(a, t, full, head){
 function askTurnHtml(a, t){
   let body;
   const notesMode = a.kind!=="write" && a.kind!=="chat";
-  const fixed = a.searchedFor && !a.exact
+  // Which dates "two weeks back" was taken to mean, or that it had to look elsewhere.
+  const when = a.period && (a.notes||[]).length ? `<div class="ask-fixed ask-when">${a.period.elsewhere
+    ? `Nothing on this ${esc(a.period.label)}, so these are from other times` : `Notes ${/^(today|yesterday)$/.test(a.period.label) ? "from " : ""}${esc(a.period.label)}`}</div>` : "";
+  const fixed = when + (a.searchedFor && !a.exact
     ? `<div class="ask-fixed">Also searched for <b>${esc(a.searchedFor)}</b>
-         <button type="button" class="ask-link" data-ask-exact="${t}">Search only what I typed</button></div>` : "";
+         <button type="button" class="ask-link" data-ask-exact="${t}">Search only what I typed</button></div>` : "");
   if (a.status === "pending"){
     const strip = notesMode ? askNotesHtml(a, t, false) : "";
     const checklist = !strip ? (a.retrieved||[]).map((ex,i)=>
@@ -394,11 +398,11 @@ function askTurnHtml(a, t){
     // The notes it read but didn't cite, by label (no rank-based % any more).
     const citedSet = new Set(refs.map(r=>r.id));
     const rest = notesMode ? (a.notes||[]).filter(n=>!citedSet.has(n.id)) : [];
-    const restHtml = rest.length ? askNotesHtml(Object.assign({}, a, {notes: rest}), t, false, "Also on this") : "";
+    const restHtml = rest.length ? askNotesHtml(Object.assign({}, a, {notes: rest}), t, false, a.period && !refs.length ? "The notes it read" : "Also on this") : "";
     const win = a.scope && a.scope.total
       ? `<div class="ask-scope">Written from ${a.scope.total > a.scope.shown ? `the ${a.scope.shown} newest of ${a.scope.total}` : `${a.scope.total}`} note${a.scope.total>1?"s":""} with ${esc(scopeWords(a.scope))}.</div>`
       : a.window && a.window.total > a.window.shown
-      ? `<div class="ask-scope">Based on the ${a.window.shown} most recent of ${a.window.total} notes from that period.</div>` : "";
+      ? `<div class="ask-scope">Based on the ${a.window.shown} most recent of ${a.window.total} notes ${a.period ? esc(a.period.label) : "from that period"}.</div>` : "";
     body = `<div class="ask-a${rich?" md":""}">${ansHtml}</div>${win}`
          + (rich ? `<div class="ask-acts"><button type="button" data-ask-save="${t}">Save as note</button>
               <button type="button" data-ask-copy="${t}">Copy</button>

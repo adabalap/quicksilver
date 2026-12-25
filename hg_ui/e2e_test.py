@@ -137,11 +137,11 @@ def test_search_modes(qs):
         check(c.get("/api/search?q=").get_json()["mode"] == "empty",
               "empty query → mode 'empty'")
 
-        # temporal: "last week" excludes the 200-day-old note
-        r = c.get("/api/search?q=bill from last week").get_json()
+        # temporal: "past week" excludes the 200-day-old note
+        r = c.get("/api/search?q=bill from the past week").get_json()
         ids = {n["id"] for n in r["notes"]}
         check("bill_recent" in ids and "bill_old" not in ids,
-              "'bill from last week' includes recent, EXCLUDES 200-day-old")
+              "'bill from the past week' includes recent, EXCLUDES 200-day-old")
         check(r["mode"] == "temporal", "temporal query reports mode 'temporal'")
 
         # temporal: "last year this time"

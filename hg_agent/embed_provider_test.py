@@ -75,6 +75,15 @@ e = E.make_embedder(cfg(medha_url=DOWN))
 check("…and the same when Medha isn't running", isinstance(e, E.Embedder))
 e = E.make_embedder(cfg(embed_provider="medha"))
 check("forced to Medha, it says why it can't embed", isinstance(e, E.MedhaEmbedder) and not e.available() and "no embedding model" in e.why, e.why)
+said = []; real_info = E.log.info; E.log.info = lambda m, *a: said.append(m)
+E._said["why"] = ""
+for _ in range(4): E.MedhaEmbedder(URL).available()      # a new object each time, as the 15-minute check makes
+check("…and the log says so once, not every 15 minutes", len(said) == 1 and "no embedding model" in said[0], said)
+E.MedhaEmbedder(DOWN).available(); E.MedhaEmbedder(DOWN).available()
+check("…until the reason changes", len(said) == 2 and "not reachable" in said[1], said)
+MODE[0] = "ok"; E.MedhaEmbedder(URL).available(); MODE[0] = "501"; E.MedhaEmbedder(URL).available()
+check("…or it went away after working", len(said) == 4 and "no embedding model" in said[3], said)
+E.log.info = real_info
 MODE[0] = "401"
 e = E.make_embedder(cfg(embed_provider="medha"))
 check("a rejected token is named as the reason", not e.available() and "token" in e.why, e.why)

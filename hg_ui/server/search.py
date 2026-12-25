@@ -8,7 +8,7 @@ from flask import jsonify, request
 
 import retrieval as _rv
 
-from . import askq as _askq, fts
+from . import askq as _askq, fts, when
 from .core import _settings_json, app, get_db, log
 from .notes_common import _note_filters, _note_row
 from .settings import _get_prefs
@@ -44,69 +44,10 @@ def _decode_embedding(raw):
     return None
 
 def _parse_temporal(q):
-    """Extract a date window and residual text from a natural-language query.
-
-    Returns (lo_iso, hi_iso, residual_query). This is what makes "that bill from
-    last week" and "what was I writing last year this time" work: the time
-    phrase becomes a created_at filter (which vectors CANNOT encode — an
-    embedding has no notion of "last week"), and the rest of the query is what we
-    keyword/semantic rank within that window. Either bound may be None (open
-    range); residual is the query with the time phrase stripped.
-
-    Deliberately small and rule-based: a handful of phrases people actually type,
-    not a general date grammar. Unmatched queries return (None, None, q) — i.e.
-    plain search, unchanged.
-    """
-    import re
-    from datetime import datetime, timedelta, timezone
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
-    ql = q.lower()
-
-    def iso(d):
-        return d.strftime("%Y-%m-%dT%H:%M:%S.000Z")
-
-    # Calendar days are the person's own (this server's local time), then expressed in UTC like created_at.
-    local = datetime.now().astimezone()
-    def day0(offset=0):
-        d = local.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=offset)
-        return d.astimezone(timezone.utc).replace(tzinfo=None)
-    def jan1(year):
-        return datetime(year, 1, 1).astimezone().astimezone(timezone.utc).replace(tzinfo=None)
-
-    # Ordered longest-first so "last year this time" wins over "last year".
-    patterns = [
-        (r"\b(last year (?:around )?this time|this time last year)\b",
-         lambda: (now - timedelta(days=365 + 15), now - timedelta(days=365 - 15))),
-        (r"\b((?:last|past|previous) year)\b", lambda: (jan1(local.year - 1), jan1(local.year))),
-        (r"\b(this year)\b",      lambda: (jan1(local.year), now)),
-        (r"\b(yesterday)\b",      lambda: (day0(1), day0(0))),
-        (r"\b(today)\b",          lambda: (day0(0), now)),
-        (r"\b(this week)\b",      lambda: (day0(local.weekday()), now)),
-        (r"\b((?:last|past|previous) week)\b", lambda: (now - timedelta(days=7), now)),
-        (r"\b(this month)\b",     lambda: (day0(local.day - 1), now)),
-        (r"\b((?:last|past|previous) month)\b", lambda: (now - timedelta(days=30), now)),
-        (r"\b(recently|lately)\b", lambda: (now - timedelta(days=14), now)),
-        (r"\b((?:last|past) (\d+) days?)\b", None),  # handled specially below
-    ]
-
-    for pat, fn in patterns:
-        m = re.search(pat, ql)
-        if not m:
-            continue
-        if fn is None:
-            # "last N days"
-            n = int(m.group(2))
-            lo, hi = now - timedelta(days=n), now
-        else:
-            lo, hi = fn()
-        residual = re.sub(pat, " ", ql).strip()
-        residual = re.sub(r"\s+", " ", residual)
-        # Strip now-dangling connectors left behind ("from", "in", "about").
-        residual = re.sub(r"\b(from|in|during|about|the)\b\s*$", "", residual).strip()
-        residual = re.sub(r"^\s*\b(from|in|during|about|the)\b", "", residual).strip()
-        return iso(lo), iso(hi), residual
-
-    return None, None, q
+    """(lo, hi, residual): the created_at window a query's time words mean ("two weeks back", "last
+    year this time") and the query without them, or (None, None, q). The rules are in when.py."""
+    w = when.parse(q)
+    return w.lo, w.hi, w.rest
 
 def _cosine(a, b):
     import math
@@ -383,6 +324,13 @@ def semantic_search():
     if _ff:
         time_filter += " AND " + " AND ".join(_ff)
         time_params = list(time_params) + _fp
+
+    if lo and hi and when.no_topic(residual):
+        # "Two weeks back" or "notes from November": every note from then. There is no word to rank by,
+        # and searching for the time words themselves finds only notes that happen to contain them.
+        rows = db.execute("SELECT n.* FROM notes n WHERE COALESCE(n.hidden,0)=0" + time_filter
+                          + " ORDER BY n.created_at DESC LIMIT 50", time_params).fetchall()
+        return jsonify({"notes": [_note_row(x) for x in rows], "mode": "temporal"})
 
     r = _retrieve(db, search_text if search_text else None, search_text,
                   "search", time_filter, time_params)

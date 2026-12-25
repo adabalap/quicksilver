@@ -3,11 +3,11 @@ import json
 import re
 from flask import jsonify, request
 
-from . import askq, changes
+from . import askq, changes, when
 from .core import _broadcast, _nanoid, _now, app, get_db, local_day
-from .words import WORD, WORD_APOS_RE, words as all_words
+from .words import WORD, words as all_words
 from .notes_common import _note_row
-from .search import MAX_ASK_EXCERPT_CHARS, _parse_temporal, _retrieve
+from .search import MAX_ASK_EXCERPT_CHARS, _retrieve
 
 
 # ── API: Ask your notes (retrieval-augmented Q&A, generated on-device) ───────
@@ -30,29 +30,13 @@ _WRITE_NOISE = frozenset("""write build make create draft compose prepare genera
 # "the" pulling in an unrelated note (any question with "the" in it will
 # prefix-match any note containing "the") is a real problem there in a way it
 # isn't for a list a person can eyeball. Stripped only for this endpoint.
-_ASK_STOPWORDS = frozenset("""a an the is are was were be been being of in on
-    at to for with and or but if what when where who how why do does did
-    my your his her its our their this that these those i you he she it we
-    they""".split())
+_ASK_STOPWORDS = when.SMALL
 
-# Words that ask for "everything" rather than name a topic. "Summarise my notes from last week" is a request
-# for the window itself: there is nothing to match against, so the window's notes ARE the answer.
-_WINDOW_GENERIC = frozenset("""summarise summarize summary summaries recap overview review digest highlights
-    highlight show list tell give me all everything anything notes note wrote written write writing captured
-    capture saved save made make did done happened happening up down about from during any there been own
-    thing things stuff more please can could would you whats what's find get see look read remind
-    brief briefly short quick""".split())
 # After a list ("what's pending?"), "tell me more", "any dates?" and "which one is urgent?" are about the list.
 _FOLLOW_GENERIC = frozenset("""more else related that those these them it one ones date dates deadline deadlines
     urgent important first next soonest oldest most compare group sort explain detail details""".split())
 MAX_WINDOW_EXCERPTS = 10      # notes handed to the model for a whole-period question
 MAX_WINDOW_CHARS = 450
-
-def _is_window_only(residual: str) -> bool:
-    """True when nothing is left of the question, once the time phrase and filler words are removed."""
-    words = [w for w in WORD_APOS_RE.findall((residual or "").lower())
-             if w not in _ASK_STOPWORDS and w not in _WINDOW_GENERIC]
-    return not words
 
 def _ask_search_text(text: str) -> str:
     words = [w for w in re.split(r"\s+", text.lower()) if w]
@@ -369,7 +353,10 @@ def ask_notes():
 
     # Same retrieval /api/search runs: temporal window, FTS keyword hit set,
     # then semantic re-rank over that residual query.
-    lo, hi, residual = _parse_temporal(question)
+    then = when.parse(question)
+    lo, hi, residual = then.lo, then.hi, then.rest
+    if history and lo and when.complete(residual):
+        history = []                      # "what did I write two weeks back" asks for nothing from the last answer
     search_text = residual if residual else question
     # A follow-up like "and the one after that?" has almost no searchable
     # content of its own. Borrow the previous question's words so retrieval
@@ -393,11 +380,11 @@ def ask_notes():
     # A follow-up to a topicless list has nothing of its own to search for: it is about that list.
     after_list = None
     if mode == "notes" and history:
-        plo, phi, prest = _parse_temporal(history[-1]["question"])
-        prev = askq.parse(db, prest or history[-1]["question"])
-        if prev["whole"] and all(w in _FOLLOW_GENERIC or w in _WINDOW_GENERIC or w in _ASK_STOPWORDS
+        before = when.parse(history[-1]["question"])
+        prev = askq.parse(db, before.rest or history[-1]["question"])
+        if prev["whole"] and all(w in _FOLLOW_GENERIC or w in when.GENERIC or w in _ASK_STOPWORDS
                                  or w in askq.STOP or w in askq.FILLER for w in all_words(residual or question)):
-            after_list = (prev["intent"], plo, phi, history[-1]["question"])
+            after_list = (prev["intent"], before)
     # What was meant: misspellings and shorthand repaired from the person's own words,
     # and the kind of answer wanted (askq). Write keeps its own flow, with the repair.
     qp = askq.parse(db, search_text, exact=bool(data.get("exact")))
@@ -416,7 +403,7 @@ def ask_notes():
         scope_info = {"terms": terms, "match": match, "total": len(sc["ids"]),
                       "shown": min(len(sc["ids"]), MAX_WRITE_EXCERPTS)}
         ret = {"ids": sc["ids"], "qvec": None, "info": {}}
-    elif lo and hi and _is_window_only(residual) and not history:
+    elif lo and hi and when.no_topic(residual) and not history:
         # A whole-period question ("summarise my notes from last week"): skip relevance ranking, which has
         # no topic to rank on, and hand the model the period's notes, newest first.
         rows = db.execute("SELECT id FROM notes n WHERE COALESCE(n.hidden,0)=0 AND COALESCE(n.archived,0)=0 "
@@ -425,11 +412,13 @@ def ask_notes():
         window_total = len(rows)
         ret = {"ids": [r["id"] for r in rows[:MAX_WINDOW_EXCERPTS]], "qvec": None, "info": {}}
     elif mode == "notes" and (qp["whole"] or after_list):
-        listed, wlo, whi, wq = after_list or (intent, lo, hi, question)
+        listed, span = after_list or (intent, then)
         # "What's pending this week?" is about the tasks, whenever they were written; "from last
         # week" is about those notes.
-        past = wlo and whi and re.search(r"\b(yesterday|last|past|previous)\b", wq, re.I)
-        whole = _whole_answer(db, listed == "pending", wlo if past else "", whi if past else "9999")
+        past = span.lo and not span.current
+        whole = _whole_answer(db, listed == "pending", span.lo if past else "", span.hi if past else "9999")
+        if past and not whole[1]:
+            whole = (whole[0].rstrip(".") + f" {'from ' if span.label in ('today', 'yesterday') else ''}{span.label}.", *whole[1:])
         ret = {"ids": whole[1], "qvec": None, "info": {}}
         if not history and data.get("intent") != "ask":
             intent = "find"                   # the list is the answer
@@ -450,7 +439,7 @@ def ask_notes():
                     "SELECT 1 FROM notes WHERE id=? AND hidden=0", (nid,)).fetchone():
                 carried.append(nid)
         carried = carried[:2]
-    judged = {}
+    judged, elsewhere = {}, False
     if window_total:
         intent = "ask"                    # a whole period is summarised, not listed
     if whole:
@@ -462,11 +451,20 @@ def ask_notes():
         judged = _judge(db, qp, [i for i in ranked_ids if i not in carried][:MAX_FIND_NOTES * 2], rinfo, intent,
                         ret.get("standout"))
         ranked_ids = list(judged)
+        if not judged and not carried and lo and hi and not whole:
+            # Nothing on this from then. The person may have the date wrong: look at the whole
+            # notebook, and say so (below, and to the model) rather than stop at "nothing".
+            ret = _retrieve(db, search_text if search_text else None, kw, "ask", "", [])
+            rinfo = ret["info"]
+            judged = _judge(db, qp, ret["ids"][:MAX_FIND_NOTES * 2], rinfo, intent, ret.get("standout"))
+            ranked_ids, elsewhere = list(judged), bool(judged)
     top_ids = carried + [i for i in ranked_ids if i not in carried]
     top_ids = top_ids[:(MAX_WRITE_EXCERPTS if mode == "write" else MAX_FIND_NOTES if intent == "find" else
                         MAX_WINDOW_EXCERPTS if window_total or whole else MAX_ASK_EXCERPTS)]
     rid = _nanoid(12)
-    extra = {"intent": intent, "searched_for": None if whole else qp["searched_for"], "changes": [] if whole else qp["changes"]}
+    extra = {"intent": intent, "searched_for": None if whole else qp["searched_for"], "changes": [] if whole else qp["changes"],
+             # The dates the time words were taken to mean, so a wrong guess is plain to see.
+             "period": {"label": then.label, "elsewhere": elsewhere} if lo and not (whole and then.current) else None}
 
     if not top_ids:
         # Nothing plausible in the corpus — answer immediately, no model call,
@@ -478,10 +476,10 @@ def ask_notes():
             answer = "I couldn't find notes on that topic to write from."
         elif whole:
             answer = whole[0]
-        elif lo and hi and _is_window_only(residual):
-            answer = "You didn't write any notes in that period."
+        elif lo and hi and when.no_topic(residual):
+            answer = f"You didn't write any notes {then.label}."
         elif lo and hi:
-            answer = "No notes from that period seem to answer that."
+            answer = "Nothing in your notes seems to answer that, from then or any other time."
         elif intent == "find":
             answer = "Nothing in your notes about that."
         else:
@@ -538,7 +536,7 @@ def ask_notes():
     if intent == "find":
         # "Show my notes on X": the notes are the answer. No model call, no wait.
         n = len(excerpts)
-        answer = whole[0] if whole else f"{n} note{'s' if n != 1 else ''} on this."
+        answer = whole[0] if whole else f"{n} note{'s' if n != 1 else ''} on this{', from other times' if elsewhere else ''}."
         db.execute("""INSERT INTO ask_requests
                       (id, question, context_json, status, answer, cited_note_ids, answered_at, mode)
                       VALUES (?,?,?,?,?,?,?,?)""",
@@ -555,9 +553,14 @@ def ask_notes():
         model_q = (question.rstrip() + "\n(List what is still open, from the \"Still open\" lines and the notes. "
                    "Say plainly if nothing is open.)")
     if window_total and mode != "write":
-        # The model sees only excerpts, never dates, so "last week" reads as missing information.
-        model_q = (question.rstrip() + "\n(Every note above was written in the period asked about, so the period "
-                   "is already satisfied. Summarise what these notes cover, grouped by theme.)")
+        # Say which dates the time words meant, or "two weeks back" reads as missing information.
+        model_q = (question.rstrip() + f"\n(Every note above was written {then.label}, the period asked about, so the "
+                   "period is already satisfied. Summarise what these notes cover, grouped by theme.)")
+    elif elsewhere:
+        model_q = model_q.rstrip() + (f"\n(No note on this was written {then.label}. Say that first, then answer from "
+                                      "these notes, giving their dates.)")
+    elif lo and hi and mode == "notes" and not whole and not carried:
+        model_q = model_q.rstrip() + f"\n(The notes above were written {then.label}, the time asked about.)"
     db.execute("""INSERT INTO ask_requests (id, question, context_json, status, history_json, mode)
                   VALUES (?,?,?,'pending',?,?)""",
                (rid, model_q, json.dumps(excerpts), json.dumps(history), mode))
