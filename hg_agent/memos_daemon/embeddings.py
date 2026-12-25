@@ -64,6 +64,7 @@ PROFILES = [
     (em.E5 + "/", {"query_prefix": "query: ", "passage_prefix": "passage: ",
                    "floor_search": 0.26, "floor_ask": 0.15,
                    "margin": None, "z_min": None, "meaning": [0.28, 0.22],
+                   "recall": [0.37, 0.28],       # an older note beside a draft: by meaning alone / with a rare word in common
                    "title_kind": "query",        # a reminder's title is as short as a question
                    "cuts": {"embed_related_threshold": 0.36, "embed_cluster_threshold": 0.42, "embed_confirm_band": 0.06,
                             "embed_tag_assist": 0.10, "reminder_dupe_similarity": 0.58}}),

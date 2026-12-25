@@ -118,3 +118,31 @@ b.fmt-tx{font-weight:700}
 .mtags{padding:4px 18px;display:flex;flex-wrap:wrap;gap:7px}
 .mfoot{margin-top:auto;padding:14px 20px;border-top:1px solid var(--line);
   font-family:var(--fm);font-size:12px;color:var(--mut);line-height:1.9}
+
+/* The older note, while you write: one row, the page's own colours, no card.
+   Tag suggestions need the same place and are what you are doing now, so they win. */
+.recall{flex-shrink:0;display:flex;align-items:center;min-height:52px;padding:0 4px 0 8px;
+  border-top:1px solid var(--line);background:var(--card);animation:rcin .25s ease}
+.tagsug[hidden],.recall[hidden],.tagsug:not([hidden])~.recall{display:none}
+@keyframes rcin{from{opacity:0}}
+.rc-go{flex:1;min-width:0;display:flex;align-items:center;gap:12px;min-height:52px;padding:0 8px;border:0;background:none;
+  color:var(--ink);font-family:var(--fb);font-size:14px;text-align:start;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.rc-go svg{flex:none;width:20px;height:20px;color:var(--violet)}
+.rc-w{min-width:0;display:flex;flex-direction:column;line-height:1.35}
+.rc-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.rc-d{color:var(--ink2);font-size:12px}
+.rc-x{flex:none;width:44px;height:44px;display:grid;place-items:center;border:0;border-radius:50%;background:none;color:var(--ink2);
+  cursor:pointer;-webkit-tap-highlight-color:transparent}
+.rc-x svg{width:18px;height:18px}
+.rc-go:active,.rc-x:active{background:color-mix(in srgb, var(--violet) 8%, transparent)}
+.rc-go:focus-visible,.rc-x:focus-visible{outline:2px solid var(--violet);outline-offset:-2px}
+@media (prefers-reduced-motion:reduce){.recall{animation:none}}
+
+.sheet.peek{z-index:620}                          /* over the editor (600), under dialogs */
+.pk-t{font:var(--m3-title-l);color:var(--ink);margin:4px 0 14px;overflow-wrap:anywhere}
+.pk-part{border-inline-start:3px solid var(--violet);padding:2px 0 2px 14px;margin:0 0 20px;color:var(--ink);font-family:var(--fb);font-size:15px;line-height:1.5}
+.pk-lbl{font-size:12.5px;font-weight:500;color:var(--ink2);margin-bottom:4px}
+.pk-ft{flex-shrink:0;display:flex;gap:8px;justify-content:flex-end;padding:10px 16px calc(10px + var(--sb, 0px));border-top:1px solid var(--line);background:var(--card)}
+.pk-ft button{min-height:44px;padding:0 20px;border:0;border-radius:22px;font-family:var(--fb);font-size:14px;font-weight:500;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.pk-o{background:none;color:var(--violet)}
+.pk-b{background:var(--violet);color:var(--on-violet)}

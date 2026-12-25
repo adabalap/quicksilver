@@ -1,12 +1,12 @@
 /* ═════════ Note operations (offline-aware) ═════════ */
-async function createNote(body, aiMode){
+async function createNote(body, aiMode, quiet){
   const id = nano();
   // OFF = metadata only (title/tags/summary, body untouched). ON = full.
   const extra = aiMode==="off" ? {meta_only:true} : {};
   const msg = aiMode==="off" ? "Saved — agent will tag & summarize ✨"
             : "Saved — agent will enrich ✨";
   try { await api("/notes",{method:"POST", body:{id, body, ...extra}});
-    toast(msg,"ok"); }
+    if (!quiet) toast(msg,"ok"); }
   catch(e){
     if (e.status===413){ toast("Note too long to save","err"); return null; }
     if (!e.offline){ toast("Save failed","err"); return null; }

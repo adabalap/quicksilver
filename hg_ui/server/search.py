@@ -66,13 +66,25 @@ _QCACHE_TTL = 900.0
 _qcache = None
 _qlock = threading.Lock()
 
+def _embed_text(text):
+    """{"embedding", "model", "dim"} of `text` from the agent's sidecar, or None. Not kept."""
+    import json as _j, urllib.request
+    try:
+        req = urllib.request.Request(
+            os.environ.get("HG_EMBED_URL", "http://127.0.0.1:5232/embed"), data=_j.dumps({"text": text, "kind": "query"}).encode(),
+            headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=3) as r:
+            d = _j.loads(r.read())
+    except Exception:
+        return None
+    return d if d.get("embedding") else None
+
 def _embed_query_info(text):
     """Query embedding from the agent's sidecar: {"embedding", "model", "dim"} or
     None when unavailable (caller falls back to keyword search). The sidecar
     applies the model's query prefix; `model` lets us verify we are ranking in
     the same vector space as the index."""
     global _qcache
-    import json as _j, urllib.request, urllib.error
     url = os.environ.get("HG_EMBED_URL", "http://127.0.0.1:5232/embed")
     key = (url, text); now = time.monotonic()
     with _qlock:
@@ -80,15 +92,8 @@ def _embed_query_info(text):
         hit = _qcache.get(key)
         if hit and now - hit[0] < _QCACHE_TTL:
             _qcache.move_to_end(key); return hit[1]
-    try:
-        req = urllib.request.Request(
-            url, data=_j.dumps({"text": text, "kind": "query"}).encode(),
-            headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=3) as r:
-            d = _j.loads(r.read())
-    except Exception:
-        return None
-    if not d.get("embedding"): return None
+    d = _embed_text(text)
+    if not d: return None
     with _qlock:
         _qcache[key] = (now, d); _qcache.move_to_end(key)
         while len(_qcache) > _QCACHE_MAX: _qcache.popitem(last=False)

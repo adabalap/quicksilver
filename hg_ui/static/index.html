@@ -190,6 +190,14 @@
        than reconciling near-duplicates later. -->
   <div class="tagsug" id="tagSug" hidden></div>
   <div class="ed-aibar" id="edAiHint">Full enrichment — title, tags, tasks, reminders &amp; polish</div>
+  <!-- An older note about what you are writing, or nothing (96-recall.js). -->
+  <div class="recall" id="recall" hidden role="status">
+    <button type="button" class="rc-go" id="rcGo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 102.6-6.1M3.5 4v4.5H8"/><path d="M12 7.5V12l3 2"/></svg>
+      <span class="rc-w"><span class="rc-d" id="rcDate"></span><span class="rc-t" id="rcTitle"></span></span>
+    </button>
+    <button type="button" class="rc-x" id="rcX" aria-label="Not this one"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M17 7L7 17M7 7l10 10"/></svg></button>
+  </div>
   <!-- Formatting, above the keyboard. Writes Markdown (62-format.js). -->
   <div class="ed-fmt" id="edFmt" role="toolbar" aria-label="Formatting">
     <button type="button" class="fmt-b" data-fmt="bold" aria-label="Bold" title="Bold"><b class="fmt-tx">B</b></button>
@@ -202,6 +210,18 @@
     <button type="button" class="fmt-b" data-fmt="indent" aria-label="Increase indent" title="Increase indent"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 5H10M21 12h-9M21 19H10"/><path d="M4 9l3 3-3 3"/></svg></button>
     <button type="button" class="fmt-b" data-fmt="quote" aria-label="Quote" title="Quote"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6v12"/><path d="M9.5 8h10M9.5 12h10M9.5 16h7"/></svg></button>
   </div>
+</div>
+
+<!-- That older note, read over the editor. -->
+<div class="sheet peek" id="peekSheet" role="dialog" aria-modal="true" aria-label="An older note">
+  <div class="sh-hd">
+    <button class="ibtn" id="pkBack" aria-label="Back to writing">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+    </button>
+    <span class="sh-t" id="pkDate"></span>
+  </div>
+  <div class="sh-sc" id="pkBody"></div>
+  <div class="pk-ft"><button type="button" class="pk-o" id="pkOpen">Open note</button><button type="button" class="pk-b" id="pkDone">Back to writing</button></div>
 </div>
 
 <div class="sheet" id="pulseSheet">
@@ -517,6 +537,7 @@
 <script src="/js/92-pulse.js?v=__V__"></script>
 <script src="/js/93-arrived.js?v=__V__"></script>
 <script src="/js/94-sharein.js?v=__V__"></script>
+<script src="/js/96-recall.js?v=__V__"></script>
 <script src="/js/99-boot.js?v=__V__"></script>
 </body>
 </html>

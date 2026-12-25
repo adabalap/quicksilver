@@ -17,6 +17,7 @@ $("mainSc").addEventListener("scroll", ()=>{
 // open, and how to close it. On the OS back gesture we close the top open one.
 const BACK_LAYERS = [
   { id:"modalLayer", close:()=>_closeModal(null) },
+  { id:"peekSheet",  close:()=>rcClosePeek() },
   { id:"edLayer",    close:()=>closeEditor() },
   { id:"lightbox",   close:()=>closeLightbox() },
   { id:"photoMenu",  close:()=>$("photoMenu").classList.remove("on") },

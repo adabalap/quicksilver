@@ -1,7 +1,7 @@
 """User preferences API."""
 from flask import jsonify, request
 
-from .core import app, get_db
+from .core import _now, app, get_db
 
 
 # Default user preferences — the agent + UI read these.
@@ -31,6 +31,9 @@ DEFAULT_PREFS = {
     "notify_muted": 0,
     # Daily task follow-through: the agent proposes one move for each stale task. on | off
     "followups": "on",
+    # While you write, one line with the older note that matters most, or nothing. on | off
+    "recall": "on",
+    "recall_from": "",           # when it was last switched on: earlier "not this one"s no longer count (recall.py)
     # Bills from messages (bill SMS read through Termux:API → reminders). Off until you switch it on.
     "sms": "off",
     # Medha's notification stream (GET /captures, Medha v0.20.0+). Off until
@@ -80,8 +83,10 @@ def user_settings():
                 prefs[k] = v
             elif k == "highlight_color" and v in ("y", "g", "p", "b"):
                 prefs[k] = v
-            elif k in ("followups", "sms", "captures") and v in ("on", "off"):
+            elif k in ("followups", "sms", "captures", "recall") and v in ("on", "off"):
                 prefs[k] = v
+                if k == "recall" and v == "on":
+                    prefs["recall_from"] = _now()
             elif k == "notify_muted":
                 try: prefs[k] = 1 if int(v) else 0
                 except Exception: pass

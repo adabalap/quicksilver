@@ -6,7 +6,7 @@
 // via its own back button, so jumping away by any other route left it stuck on
 // top — the "I click Highlights/Settings then can't see my notes" bug.)
 const OVERLAYS = ["menuLayer","hlSheet","setSheet","pulseSheet","tplSheet",
-                  "errSheet","addSheet","tagsSheet","adoptSheet","importSheet","trashSheet","filterSheet","storySheet","shareSheet","digestSheet","dupSheet","healthSheet","billSheet","photoMenu","videoMenu","dSheet","actionSheet","actionScrim"];
+                  "errSheet","addSheet","tagsSheet","adoptSheet","importSheet","trashSheet","filterSheet","storySheet","shareSheet","digestSheet","dupSheet","healthSheet","billSheet","peekSheet","photoMenu","videoMenu","dSheet","actionSheet","actionScrim"];
 function closeOverlays(){
   OVERLAYS.forEach(id=>{ const el=$(id); if (el) el.classList.remove("on"); });
 }

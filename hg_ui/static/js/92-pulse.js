@@ -66,7 +66,7 @@ async function openSettings(){
   closeMenu();
   try { const r = await api("/settings"); _prefs = r.prefs; _calEnabled = !!r.calendar_enabled; }
   catch(e){ _prefs = {}; _calEnabled = false; }
-  renderSettings(); loadMediaSummary(); billsStatusSoon(); capturesStatusSoon();
+  renderSettings(); loadMediaSummary(); billsStatusSoon(); capturesStatusSoon(); recallStatusSoon();
   closeOverlays(); $("setSheet").classList.add("on");
 }
 function _setOpt(key, options){
@@ -207,6 +207,12 @@ function renderSettings(){
     <div class="set-group">
       <div class="set-glabel">Notes</div>
       <div class="set-item">
+        <div class="set-t">Older notes while you write</div>
+        <div class="set-d">When you pause, one line shows an older note about the same thing, or nothing. Close it and that note isn't suggested again. What you write is only compared on this phone.</div>
+        ${_setOpt("recall", [{v:"on",label:"On"},{v:"off",label:"Off"}])}
+        <div class="set-d" id="recallStatus" aria-live="polite" style="margin-top:8px"></div>
+      </div>
+      <div class="set-item">
         <div class="set-t">Default new note</div>
         ${_setOpt("default_note_type", [{v:"text",label:"Text"},{v:"checklist",label:"Checklist"}])}
       </div>
@@ -266,8 +272,8 @@ async function saveSetting(key, val){
   else if (key==="search_min_similarity") val = parseFloat(val);
   else if (key==="notify_muted") val = parseInt(val) ? 1 : 0;
   _prefs[key] = val;
-  renderSettings(); billsStatusSoon(); capturesStatusSoon();
-  try { await api("/settings",{method:"POST",body:{[key]:val}}); toast("Saved","ok"); }
+  renderSettings(); billsStatusSoon(); capturesStatusSoon(); recallStatusSoon();
+  try { await api("/settings",{method:"POST",body:{[key]:val}}); toast("Saved","ok"); if (key==="recall") recallStatusSoon(); }
   catch(e){ toast("Couldn\'t save setting","err"); }
 }
 function openQuickEvent(){
