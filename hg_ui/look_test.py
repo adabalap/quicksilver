@@ -66,18 +66,30 @@ c.execute("INSERT INTO note_changes (old_id, new_id, topic, before_text, after_t
 c.execute("INSERT INTO note_changes (old_id, new_id, status) VALUES (?,?,'none')", (n1, new)); c.commit()
 ch = cl.get("/api/changes").get_json()["items"]
 check("the dashboard asks about it, and not about pairs with no change", len(ch) == 1 and ch[0]["old_title"] == "Keeping the Duster", ch)
-check("both notes carry it", cl.get(f"/api/notes/{old}").get_json()["changes"][0]["new_id"] == new and cl.get(f"/api/notes/{new}").get_json()["changes"][0]["old_id"] == old)
+check("until it is answered neither note says a word about it", cl.get(f"/api/notes/{old}").get_json()["changes"] == [] == cl.get(f"/api/notes/{new}").get_json()["changes"])
 def ask(q, **k): return cl.post("/api/ask", json={"question": q, "mode": "notes", **k}).get_json()
 with patch.object(qs.search, "_embed_query_info", return_value=None):
+    cid = ch[0]["id"]
+    r = ask("why did I keep the duster")
+    ctx = {e["id"]: e for e in json.loads(c.execute("SELECT context_json FROM ask_requests WHERE id=?", (r["request_id"],)).fetchone()[0])}
+    check("…and Ask isn't told: a guess must not colour an answer", old in ctx and "Changed later" not in ctx[old]["text"])
+    cl.post(f"/api/changes/{cid}/ok")
+    check("after Yes both notes carry it", cl.get(f"/api/notes/{old}").get_json()["changes"][0]["new_id"] == new and cl.get(f"/api/notes/{new}").get_json()["changes"][0]["old_id"] == old)
     r = ask("why did I keep the duster")
     ctx = {e["id"]: e for e in json.loads(c.execute("SELECT context_json FROM ask_requests WHERE id=?", (r["request_id"],)).fetchone()[0])}
     check("Ask tells the model the old note was overtaken, and by what", "Changed later" in ctx[old]["text"] and "Selling the Duster in January" in ctx[old]["text"] and "Changed later" not in ctx[new]["text"], ctx.get(old))
-    cid = ch[0]["id"]; cl.post(f"/api/changes/{cid}/dismiss")
+    cl.post(f"/api/changes/{cid}/dismiss")
     r = ask("why did I keep the duster")
     ctx = {e["id"]: e for e in json.loads(c.execute("SELECT context_json FROM ask_requests WHERE id=?", (r["request_id"],)).fetchone()[0])}
     check("'Not a change' takes it off the notes and out of Ask", "Changed later" not in ctx[old]["text"] and cl.get(f"/api/notes/{old}").get_json()["changes"] == [])
     cl.post(f"/api/changes/{cid}/undo")
     check("…and Undo brings the question back", len(cl.get("/api/changes").get_json()["items"]) == 1)
+_more = [note(f"Another thought about something, number {i}", [], 1) for i in range(6)]
+for _n in _more: c.execute("INSERT INTO note_changes (old_id, new_id, topic, before_text, after_text) VALUES (?,?,'t','b','a')", (old, _n))
+c.commit(); _r = cl.get("/api/changes").get_json()
+check("the number on the card is all that wait, not the five it is sent", len(_r["items"]) == 5 and _r["count"] == 7, (len(_r["items"]), _r["count"]))
+c.execute("DELETE FROM note_changes WHERE before_text='b'"); c.commit()
+for _n in _more: cl.delete(f"/api/notes/{_n}")
 check("an unknown change is a 404", cl.post("/api/changes/999/ok").status_code == 404)
 
 print("\n▸ Theme offers")
@@ -161,10 +173,12 @@ with sync_playwright() as pw:
         check(f"{fam} is used and its file loads", fam in pg.evaluate("getComputedStyle(document.querySelector('.ntext')).fontFamily") and (fam == "Lora" or pg.evaluate(f"[...document.fonts].some(x=>x.family.includes('{fam}') && x.status==='loaded')")))
     pg.evaluate("setNoteFont('system')")
     check("the name is set in its own cut", pg.evaluate("[...document.fonts].some(x=>x.family.includes('Padarasam') && x.status==='loaded')"))
+    c.execute("UPDATE note_changes SET status='ok' WHERE old_id=? AND new_id=?", (old, new)); c.commit()
     pg.evaluate(f"openDetail('{old}')"); pg.wait_for_timeout(800)
     check("an overtaken note says so at the top, with the way to the newer one", "You changed this on" in pg.locator(".chg-band").inner_text() and "Selling the Duster" in pg.locator(".chg-band").inner_text())
     pg.locator(".chg-go").click(); pg.wait_for_timeout(800)
     check("…which opens it", pg.evaluate("S.cur.id") == new)
+    c.execute("UPDATE note_changes SET status='pending' WHERE old_id=? AND new_id=?", (old, new)); c.commit()
     pg.evaluate("closeOverlays()")
 
     print("\n▸ Dashboard")
@@ -176,6 +190,7 @@ with sync_playwright() as pw:
     txt = pg.locator("#pulseBody").inner_text()
     check("the thought leads, with its question", pg.locator(".db-th-t").inner_text().startswith("The Duster keeps") and pg.locator(".db-th-q").count() == 1)
     check("the bill shows once, with its day and the exact amount", txt.count("ICICI credit card") == 1 and "₹9,06,227.70" in txt and "in 8 days" in txt)
+    check("the card says what a Yes does", "Ask will use the newer one" in pg.locator(".chg-why").inner_text())
     check("then and now stand side by side", pg.locator(".chg-r.was").inner_text().endswith("two more years") and pg.locator(".chg-r.now").count() == 1)
     pg.locator('[data-chg-act="ok"]').click(); pg.wait_for_timeout(700)
     check("one tap answers it", pg.locator(".chg-p").count() == 0 and c.execute("SELECT status FROM note_changes WHERE after_text<>''").fetchone()[0] == "ok")

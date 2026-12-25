@@ -191,12 +191,24 @@ class IndexingMixin:
     def _changes_batch(self, max_seconds: float = 25.0, limit: int = 2) -> int:
         """Compare a few new notes with the older ones closest to them (evolve.py): did the person
         change something they wrote before? One short model call per pair, each pair once."""
-        if self._backend != "quicksilver" or not self.cfg.get("changes_enabled", True) or not self._background_ok():
+        if self._backend != "quicksilver" or not self.cfg.get("changes_enabled", True):
             return 0
         from .. import evolve
+        from ..embeddings import cut
         from datetime import datetime
         db = self.memos._db()
         evolve.ensure(db)
+        # The cut-off for a link is the search model's own; only a model that reads both languages
+        # can say that a Telugu and an English note are about the same thing.
+        rel = cut(self.embedder, self.cfg, "embed_related_threshold")
+        across = bool((getattr(self.embedder, "profile", None) or {}).get("meaning"))
+        if not getattr(self, "_changes_rechecked", False):   # once a run, and it needs no model
+            self._changes_rechecked = True
+            gone, n = evolve.recheck(db, rel, across)
+            if gone:
+                log.info(f"  🔀 {gone} of {n} waiting 'Changed your mind?' question(s) withdrawn: not your own words, or not about the same thing")
+        if not self._background_ok():
+            return 0
         fails = getattr(self, "_changes_fails", None)
         if fails is None:
             fails = self._changes_fails = {}
@@ -206,7 +218,7 @@ class IndexingMixin:
         if state == getattr(self, "_changes_idle", None):
             return 0
         n, t0 = 0, time.time()
-        pairs = evolve.candidates(db, datetime.now().astimezone(), limit)
+        pairs = evolve.candidates(db, datetime.now().astimezone(), limit, rel, across)
         if not pairs:
             self._changes_idle = state
         for old, new, h in pairs:
@@ -219,7 +231,7 @@ class IndexingMixin:
                 if fails[k] < 3:
                     break
                 fails.pop(k, None)
-            found = evolve.parse(raw, old, new)
+            found = evolve.parse(raw, old, new, across and evolve.linked(db, old["id"], new["id"], rel))
             evolve.store(db, old, new, h, found)
             n += 1
             if found:

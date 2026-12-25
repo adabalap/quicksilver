@@ -136,7 +136,7 @@ D = {
 "embed_max_chunks": ("Most passages indexed per note.", "`40`"),
 "reminder_dupe_similarity": ("Two reminders on the same date for one note are treated as the same when their titles are at least this similar, so a reworded reminder does not pile up.", "`0.68`"),
 "about_enabled": ("In the background, write each note's search words: other words for its topic and the full forms of its shorthand (one short model call per note, yielding to your own work), so search finds a note by what it is about.", "`true`"),
-"changes_enabled": ("In the background, compare each new note with the older notes closest to it and notice when it changes what one of them said (one short model call per pair, each pair once, only while Medha is up). Shown on both notes and the dashboard, and used by Ask.", "`true`"),
+"changes_enabled": ("In the background, compare each new note with the older notes closest to it and notice when it changes what one of them said (one short model call per pair, each pair once, only while Medha is up). Only your own notes, not messages you kept. The dashboard asks; after a Yes both notes show it and Ask uses it.", "`true`"),
 "reindex_boot_seconds": ("Seconds after start before the first catch-up indexing pass.", "`30`"),
 "reindex_boot_limit": ("Most notes indexed in that first pass.", "`50`"),
 # ── media

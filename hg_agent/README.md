@@ -2,7 +2,7 @@
 
 > **Running on a phone?** Run hg_agent as a supervised service (survives closing the terminal, restarts on crash, starts at boot): see [`ops/termux/README.md`](../ops/termux/README.md).
 
-Version **1.8.0**. A small Python daemon that reads your notes in the Quicksilver (hg_ui) database and quietly adds what
+Version **1.8.1**. A small Python daemon that reads your notes in the Quicksilver (hg_ui) database and quietly adds what
 makes them useful: a title, tags, a summary, links to related notes, the tasks and dates buried in the text, a cleaned-up
 rewrite of short prose, and text pulled out of photos and voice notes. It answers questions about your notes, writes longer
 pieces from them, reads bills from your messages, and keeps Medha's Now brief and notifications in step with what needs you.
@@ -255,6 +255,7 @@ python tools/gen_config_doc.py --check      # every setting is documented and th
 | **1.6.4** | Medha's Now brief holds a slot for the best dated reminder and the longest-waiting task, so a run of bills no longer pushes them out |
 | **1.6.5** | The Now brief lists up to 12 rows (`medha_brief_max_items`), up to 5 actions and 5 undated reminders, each opening its own note; "+N more" appears only beyond that |
 | **1.6.6** | Every item in the Now brief is its own row that opens its note (up to 50, 25 actions, 20 undated reminders); if Medha trims a long list the agent posts what it accepts plus one "+N more" row |
+| **1.8.1** | "Changed your mind?" compares only your own notes, not messages, mails and shares you kept, and both sentences must name the same thing. Questions already waiting that fail this are withdrawn at the first start. A Telugu and an English note can now be compared when the search model links them. |
 | **1.8.0** | Search by meaning reads Telugu: `embed_model` is now multilingual-e5-small, with its scores calibrated (see [Retrieval](#retrieval-evaluation-embeddings)), fetched once in the background while the old model goes on working. Two notes are linked only when each is among the other's closest. Two different Telugu reminders in one note on the same day are no longer merged into one. |
 | **1.7.2** | The log gives the reason Medha isn't used for embeddings once, not every 15 minutes. |
 | **1.7.1** | Reads #tags as the app does (whole in Telugu, hyphens and spaces kept), so a re-run no longer cuts them. Stops re-reading the notebook every minute to look for changed decisions once every pair is compared. A refused daily thought no longer makes the old one look new. Notes are dated for the model on your own day, not UTC's. |
