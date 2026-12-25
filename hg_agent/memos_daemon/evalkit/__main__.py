@@ -113,7 +113,7 @@ class World:
 
     def set_profile(self, prof: dict):
         self.qc.set_embed_active({"model": self.emb.tag, "dim": self.emb.dim,
-            "profile": {k: prof.get(k) for k in ("floor_search", "floor_ask", "margin", "z_min")}})
+            "profile": {k: prof.get(k) for k in ("floor_search", "floor_ask", "margin", "z_min", "meaning")}})
 
     def set_floor_pref(self, v: float):
         db = self.qc._db()

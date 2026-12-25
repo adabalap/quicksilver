@@ -2,7 +2,7 @@
 
 > **Running on a phone?** Run hg_agent as a supervised service (survives closing the terminal, restarts on crash, starts at boot): see [`ops/termux/README.md`](../ops/termux/README.md).
 
-Version **1.7.2**. A small Python daemon that reads your notes in the Quicksilver (hg_ui) database and quietly adds what
+Version **1.8.0**. A small Python daemon that reads your notes in the Quicksilver (hg_ui) database and quietly adds what
 makes them useful: a title, tags, a summary, links to related notes, the tasks and dates buried in the text, a cleaned-up
 rewrite of short prose, and text pulled out of photos and voice notes. It answers questions about your notes, writes longer
 pieces from them, reads bills from your messages, and keeps Medha's Now brief and notifications in step with what needs you.
@@ -93,8 +93,8 @@ the exact notes. **Chat** is a plain prompt to the model. **Write** plans sectio
 Token limits: `ask_max_tokens`, `chat_max_tokens`, `write_section_tokens`.
 
 ### Related notes and search
-Embeddings (all-MiniLM-L6-v2 by default, ONNX, no PyTorch needed) link related notes and group clusters. A borderline pair
-links only if the notes share a tag; a pair that shares a tag may link at a slightly lower score. Without embeddings
+Embeddings (multilingual-e5-small, ONNX, no PyTorch needed) find notes by meaning, in Telugu and English and from one to the
+other, and link related notes. Two notes are linked when each is among the other's closest `related_top_n`. Without embeddings
 (`embeddings_enabled: false`) everything falls back to keywords and nothing heavy is loaded.
 
 ### Video notes
@@ -170,15 +170,32 @@ The app shows "The SMS bridge isn't running" or "last wrote N minutes ago" when 
 
 ## Retrieval, evaluation, embeddings
 
-**Switching the embedding model.** Set `embed_model` (for example `intfloat/multilingual-e5-small` for Telugu) and restart.
-The agent re-indexes in the background (time-boxed, thermal-aware); until a note is re-indexed it is found by keyword only.
-Scores are not comparable between models, so each has a gating profile (`embeddings.PROFILES`, override with `embed_floor_*`,
-`embed_margin`, `embed_z_min`). **Do not switch on a hunch; run the eval first:**
+**The model.** `embed_model` is `multilingual-e5-small`. all-MiniLM-L6-v2, the default before 1.8.0, knows no Telugu: every
+Telugu word is the same unknown word to it. The new one is downloaded once, in the background (one pinned revision, checked
+by SHA-256, resumed if cut off); MiniLM goes on working until then. It is tried in a throwaway process first, and if it
+doesn't run on the phone MiniLM stays. After the move the notes are re-indexed at once, up to 45 seconds a minute, pausing
+for a hot phone or a waiting note; until its turn a note is found by its words. If your config sets `embed_model`, that wins.
+
+Used as it comes, this model is worse than MiniLM here: it gives any two texts 0.7 to 0.9. What all texts have in common,
+measured per language and kind of text on neutral sentences (`tools/calibrate_embed.py` → `memos_daemon/embed_centres.json`),
+is subtracted, and then scores mean something and the two languages line up. The app's own retrieval, right note in the first five:
+
+| Made-up notes, `evalkit/` | all-MiniLM-L6-v2 | multilingual-e5-small |
+|---|---|---|
+| `golden.json`: 15 notes | 90% | 100% |
+| `notebook.json`: 105 notes, 54 questions | 57% | 93% |
+| … questions in Telugu | 20% | 90% |
+| … asked in one language, written in the other | 32% | 91% |
+| Memory on top of the agent | about 170 MB | about 310 MB |
+
+**Switching the embedding model.** Set `embed_model` and restart. Scores are not comparable between models, so each has a
+profile (`embeddings.PROFILES`, override with `embed_floor_*`, `embed_margin`, `embed_z_min`) and may have cut-offs of its
+own for links and reminders. **Do not switch on a hunch; run the eval first:**
 
 ```bash
 python -m memos_daemon.evalkit --out base.json
-python -m memos_daemon.evalkit --model intfloat/multilingual-e5-small --compare base.json
-python -m memos_daemon.evalkit --compare-models all-MiniLM-L6-v2,intfloat/multilingual-e5-small
+python -m memos_daemon.evalkit --model all-MiniLM-L6-v2 --compare base.json
+python -m memos_daemon.evalkit --compare-models all-MiniLM-L6-v2,multilingual-e5-small --suite memos_daemon/evalkit/notebook.json
 python -m memos_daemon.evalkit --sweep          # tune the gate
 python -m memos_daemon.evalkit --llm gemma --out full.json
 ```
@@ -188,7 +205,7 @@ hidden-note and abstain traps), runs the app's real retrieval and reports recall
 `--compare` exits non-zero on a regression. `hg_agent relations` prints the real similarity scores for tuning thresholds.
 
 **Embeddings without PyTorch.** `embed_backend: auto` uses ONNX Runtime when `onnxruntime` and `tokenizers` are installed
-(`pip install onnxruntime tokenizers`); the first start downloads about 90 MB once into `embed_cache_dir`. Set
+(`pip install onnxruntime tokenizers`); models go into `embed_cache_dir`, 135 MB and 90 MB, once. Set
 `embed_onnx_dir` if you already have `model.onnx` and `tokenizer.json`. `"embeddings_enabled": false` loads nothing at all.
 
 ## Reliability notes
@@ -225,6 +242,7 @@ python saved_test.py               # Saves from Medha's brief: never lost, never
 python ticks_test.py               # the main-loop tick and scheduled jobs (follow-ups run after 06:00 local)
 python medha_integration_test.py   python medha_media_test.py   python followups_test.py
 python onnx_embed_test.py          python embed_off_test.py     python index_skip_test.py
+python embed_model_test.py         # the multilingual model: download, calibration, cut-offs, the move to it
 python tools/gen_config_doc.py --check      # every setting is documented and the reference is current
 ```
 
@@ -237,6 +255,7 @@ python tools/gen_config_doc.py --check      # every setting is documented and th
 | **1.6.4** | Medha's Now brief holds a slot for the best dated reminder and the longest-waiting task, so a run of bills no longer pushes them out |
 | **1.6.5** | The Now brief lists up to 12 rows (`medha_brief_max_items`), up to 5 actions and 5 undated reminders, each opening its own note; "+N more" appears only beyond that |
 | **1.6.6** | Every item in the Now brief is its own row that opens its note (up to 50, 25 actions, 20 undated reminders); if Medha trims a long list the agent posts what it accepts plus one "+N more" row |
+| **1.8.0** | Search by meaning reads Telugu: `embed_model` is now multilingual-e5-small, with its scores calibrated (see [Retrieval](#retrieval-evaluation-embeddings)), fetched once in the background while the old model goes on working. Two notes are linked only when each is among the other's closest. Two different Telugu reminders in one note on the same day are no longer merged into one. |
 | **1.7.2** | The log gives the reason Medha isn't used for embeddings once, not every 15 minutes. |
 | **1.7.1** | Reads #tags as the app does (whole in Telugu, hyphens and spaces kept), so a re-run no longer cuts them. Stops re-reading the notebook every minute to look for changed decisions once every pair is compared. A refused daily thought no longer makes the old one look new. Notes are dated for the model on your own day, not UTC's. |
 | **1.7.0** | Notices when a new note changes what an earlier one said (`evolve.py`, setting `changes_enabled`): one narrow model question per close pair, the answer checked against both notes' own words. The daily brief is one thought and one question, checked against the notes (`daybrief.py`); dates, amounts and tasks are the app's job now. Background work waits for Medha instead of loading the built-in model. With `embed_provider: auto`, search moves to Medha's multilingual model once Medha has been up for an hour, and an index built with Medha is no longer thrown away when Medha is down at start-up. Whole Telugu words in related notes, duplicates and search words |

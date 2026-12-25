@@ -203,11 +203,11 @@ def main():
     ja = c.get("/api/notes?filter=archived").get_json()
     check(ja["total"] == n_archived, f"archived filter shows the {n_archived} archived notes")
     # search works
-    with patch.object(qs.search, "_embed_query", lambda t: None):
+    with patch.object(qs.search, "_embed_query_info", lambda t: None):
         r = c.get("/api/search?q=telecom").get_json()
     check(len(r["notes"]) > 0, "search returns legacy notes after migration")
     # a NEW note can be added and is immediately searchable (triggers/index live)
-    with patch.object(qs.search, "_embed_query", lambda t: None):
+    with patch.object(qs.search, "_embed_query_info", lambda t: None):
         nid = c.post("/api/notes", json={"body": "fresh post-migration zebra note"}).get_json()["id"]
         found = nid in {n["id"] for n in c.get("/api/search?q=zebra").get_json()["notes"]}
     check(found, "new note post-migration is searchable (new machinery works)")

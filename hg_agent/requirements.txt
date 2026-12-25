@@ -7,7 +7,7 @@ requests>=2.28            # talks to Medha (brief, notifications, model) and to 
 # RECOMMENDED: the daemon starts without them, but does less.
 numpy>=1.24               # fast related-notes / correlation maths (falls back to slower pure Python)
 onnxruntime>=1.16         # local embeddings for search and related notes, no PyTorch
-tokenizers>=0.15          #   (with onnxruntime; first start downloads ~90 MB once)
+tokenizers>=0.15          #   (with onnxruntime; the search model, ~225 MB in all, is downloaded once)
 setproctitle>=1.3         # shows "hg_agent" in ps/top instead of "python3"
 
 # OPTIONAL, only if you turn the feature on — see requirements-calendar.txt

@@ -122,6 +122,7 @@ class Agent(DashboardsMixin):
     def __init__(self, c):
         self.cfg = {"related_top_n": 4}; self.memos = client; self._c = c
     def _build_corpus(self, *a, **k): return self._c
+    def _index_behind(self): return False
     def _rel_threshold(self): return 0.5
     def _clu_threshold(self): return 0.6
 
@@ -136,6 +137,14 @@ with patch.object(Corpus, "related", lambda self, *a, **k: (calls.append(1), ori
     Agent(c)._update_connections()
 check("it uses one pass, not related() per note, and no longer computes clusters for a log line", calls == [], str(calls[:5]))
 check("…and the links it wrote are the top neighbours", len(rows()) > 0 and all(s >= 0.5 for s in rows().values()), str(rows()))
+class Told(Agent):
+    """related_all's answer given, so only the pass's own rule is under test."""
+    def __init__(self, near):
+        super().__init__(type("C", (), {"__len__": lambda s: 6, "related_all": lambda s, top_n, threshold: {n: [(o, "", sc) for o, sc in r[:top_n]] for n, r in near.items()}})())
+Told({"r0": [("r1", 0.9)], "r1": [("r0", 0.9)], "r2": [("r0", 0.7)], "r3": [("r0", 0.8), ("r2", 0.6)], "r4": [], "r5": [("r9", 0.9)]})._update_connections()
+check("two notes are linked when each is among the other's closest, so a general note collects no links from everywhere",
+      rows() == {("r0", "r1"): 0.9, ("r1", "r0"): 0.9}, str(rows()))
+Agent(c)._update_connections()
 before = rows()
 empty = Corpus(Emb())
 for i in range(3): empty.add(f"r{i}", f"t{i}", f"note {i} words here", emb=[float(i == 0), float(i == 1), float(i == 2)])

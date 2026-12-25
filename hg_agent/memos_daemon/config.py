@@ -286,7 +286,8 @@ DEFAULT_CONFIG = {
     "reminder_dupe_similarity": 0.68,
     "related_threshold": 0.12,
     "cluster_threshold": 0.12,  # lexical: lower = more groups; raise to 0.18+ for stricter grouping
-    # Embedding thresholds, tuned for all-MiniLM-L6-v2's score scale. Measured
+    # Embedding thresholds, on all-MiniLM-L6-v2's score scale. Left as they are here, a
+    # model with cut-offs of its own uses those (embeddings.PROFILES, "cuts"). Measured
     # on a real corpus: a genuinely-related pair (two notes about the same visa
     # application) scored ~0.47, while unrelated notes sharing generic
     # vocabulary reached ~0.42. That gap is narrow, which is why the
@@ -330,12 +331,11 @@ DEFAULT_CONFIG = {
     # vector). A full rebuild happens only after this long, as a backstop.
     "correlation_cache_max_seconds": 21600,
 
-    # Semantic embeddings (fail-safe). embed_model is a sentence-transformers
-    # model name or local path. "all-MiniLM-L6-v2" (~90MB, 384-dim) is the
-    # default: small, fast, and — measured on a real corpus — it separated
-    # topics BETTER than the 5x-larger multilingual variant, which compressed
-    # every score into a narrow band and surfaced worse false positives.
-    # (Tried and reverted: paraphrase-multilingual-MiniLM-L12-v2.)
+    # Semantic embeddings (fail-safe). "multilingual-e5-small" (~120 MB, 384-dim) reads Telugu and
+    # English, and finds a note in one from a question in the other. It is used with its offsets
+    # taken away (embed_models.py); as it comes, every note looks alike to it. "all-MiniLM-L6-v2" is
+    # English only: to it every Telugu word is the same unknown word. Compare on your phone with
+    # `python -m memos_daemon.evalkit --compare-models all-MiniLM-L6-v2,multilingual-e5-small`.
     # If the package isn't installed or the model can't load, the agent falls
     # back to lexical similarity automatically — it never breaks. Set to "" to
     # force lexical. embed_cache_dir is an optional local cache/download folder.
@@ -345,7 +345,7 @@ DEFAULT_CONFIG = {
     # embed_model below in this process. "medha" or "local" force one.
     "embed_provider": "auto",
     "embed_medha_timeout_s": 20,
-    "embed_model": "all-MiniLM-L6-v2",
+    "embed_model": "multilingual-e5-small",
     "embed_cache_dir": "",
     # "auto" (onnx first, then sentence-transformers) | "onnx" | "sentence-transformers".
     # onnx needs only: pip install onnxruntime tokenizers  (no PyTorch). embed_onnx_dir is an
@@ -355,7 +355,7 @@ DEFAULT_CONFIG = {
     # Model to use if embed_model can't be loaded (offline first run, bad name).
     # Notes indexed under one model are never compared with another model's
     # vectors, so a fallback is always safe — it just means a re-index later.
-    "embed_model_fallback": "",
+    "embed_model_fallback": "all-MiniLM-L6-v2",
     # Per-model gating overrides (None = use the model's built-in profile; see
     # embeddings.PROFILES). Set after running the eval harness on real notes.
     "embed_floor_search": None,

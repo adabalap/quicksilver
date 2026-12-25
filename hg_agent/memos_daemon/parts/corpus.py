@@ -2,6 +2,7 @@
 from ..logging_setup import log
 from ..anchor import parse_anchor, user_text_of
 from ..correlation import Corpus
+from ..embeddings import cut
 from ..util import _first_line
 
 
@@ -11,7 +12,7 @@ class CorpusMixin:
     def _inject_related(self, name: str, source_text: str, enrichment: dict):
         """Find related notes and attach deep links to the enrichment dict so
         the renderer can show a **Related:** line."""
-        if not self.cfg.get("correlation_enabled", True):
+        if not self.cfg.get("correlation_enabled", True) or self._index_behind():
             return
         try:
             corpus = self._build_corpus(focus_name=name, focus_text=source_text)
@@ -232,7 +233,7 @@ class CorpusMixin:
 
     def _rel_threshold(self) -> float:
         if self.embedder and self.embedder.available():
-            return self.cfg.get("embed_related_threshold", 0.40)
+            return cut(self.embedder, self.cfg, "embed_related_threshold")
         return self.cfg.get("related_threshold", 0.12)
 
     def _confirm_band(self) -> float:
@@ -240,16 +241,16 @@ class CorpusMixin:
         Only meaningful in semantic mode (lexical overlap already implies
         shared vocabulary, so tag confirmation adds nothing there)."""
         if self.embedder and self.embedder.available():
-            return self.cfg.get("embed_confirm_band", 0.10)
+            return cut(self.embedder, self.cfg, "embed_confirm_band")
         return 0.0
 
     def _tag_assist(self) -> float:
         """How far a SHARED TAG lowers the linking bar (semantic mode only)."""
         if self.embedder and self.embedder.available():
-            return self.cfg.get("embed_tag_assist", 0.20)
+            return cut(self.embedder, self.cfg, "embed_tag_assist")
         return 0.0
 
     def _clu_threshold(self) -> float:
         if self.embedder and self.embedder.available():
-            return self.cfg.get("embed_cluster_threshold", 0.50)
+            return cut(self.embedder, self.cfg, "embed_cluster_threshold")
         return self.cfg.get("cluster_threshold", 0.18)

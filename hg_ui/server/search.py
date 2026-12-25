@@ -11,7 +11,7 @@ import retrieval as _rv
 from . import askq as _askq, fts, when
 from .core import _settings_json, app, get_db, log
 from .notes_common import _note_filters, _note_row
-from .settings import _get_prefs
+from .settings import DEFAULT_PREFS, _get_prefs
 
 
 # ── API: Tags ─────────────────────────────────────────────────────────────────
@@ -94,10 +94,10 @@ def _embed_query_info(text):
         while len(_qcache) > _QCACHE_MAX: _qcache.popitem(last=False)
     return d
 
-def _embed_query(text):
-    """Back-compat: just the vector."""
-    d = _embed_query_info(text)
-    return d["embedding"] if d else None
+def _forget_query(text):
+    """Drop a kept answer, so the next ask goes to the agent."""
+    with _qlock:
+        for k in [k for k in (_qcache or ()) if k[1] == text]: del _qcache[k]
 
 def _transcript_hits(db, text, time_filter="", vis="", time_params=None):
     """Notes whose photo text / voice transcript contains any query word."""
@@ -207,6 +207,9 @@ def _retrieve(db, text, kw_text, kind, time_filter="", time_params=None):
     active = _embed_active(db)
     model = active.get("model") or qi.get("model")
     dim = int(active.get("dim") or qi.get("dim") or len(qvec))
+    if qi.get("model") and model and qi["model"] != model:   # kept from before search moved to another model?
+        _forget_query(text)
+        qi = _embed_query_info(text) or qi; qvec = qi["embedding"]
     # The index and the live model must be the same vector space.
     if (qi.get("model") and model and qi["model"] != model) or len(qvec) != dim:
         return {"ids": kw, "info": info, "mode": "keyword", "qvec": None}
@@ -245,8 +248,9 @@ def _retrieve(db, text, kw_text, kind, time_filter="", time_params=None):
 
     prof = active.get("profile") or {}
     floor = prof.get("floor_ask" if kind == "ask" else "floor_search")
-    if floor is not None:   # calibrated model: the user's slider is the floor
-        floor = float(prefs.get(pref_key, floor))
+    if floor is not None:   # calibrated model: its own floor, or the slider's once the person has moved it
+        chosen = prefs.get(pref_key)
+        floor = float(floor if chosen in (None, DEFAULT_PREFS.get(pref_key)) else chosen)
     vec_ids, mean, top = _rv.gate(best, floor=floor, margin=prof.get("margin"),
                                   z_min=prof.get("z_min"))
     kwset = set(kw)
@@ -295,7 +299,7 @@ def _retrieve(db, text, kw_text, kind, time_filter="", time_params=None):
         m = sum(sims) / len(sims)
         sd = (sum((x - m) ** 2 for x in sims) / len(sims)) ** 0.5
         standout = (m, sd)
-    return {"ids": ids, "info": info, "mode": "hybrid", "qvec": qvec, "standout": standout}
+    return {"ids": ids, "info": info, "mode": "hybrid", "qvec": qvec, "standout": standout, "meaning": prof.get("meaning")}
 
 @app.route("/api/search", methods=["GET"])
 def semantic_search():

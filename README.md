@@ -145,7 +145,7 @@ The interface and agent do not depend on a synchronous application API. Both ope
 - SQLite stores notes, enrichments, embeddings, tasks, reminders, revisions, and durable deletion work.
 - Server-Sent Events reduce detection latency but are not required for correctness.
 - Gemma performs local language-model inference.
-- MiniLM creates embeddings for semantic retrieval and related-note discovery.
+- A small multilingual model (multilingual-e5-small, on the device) creates embeddings for semantic retrieval and related-note discovery, in Telugu and English.
 - Google Calendar is optional and is used for calendar events derived from dates in notes.
 
 Either process can be restarted, upgraded, or stopped independently. If the agent is unavailable, Quicksilver remains a usable notebook and pending notes can be enriched after the agent resumes.
@@ -199,7 +199,7 @@ When calendar integration is enabled, event titles and times are sent to Google 
 | **Agent** | Python daemon that watches the database and performs enrichment |
 | **Model** | Gemma-4-E2B-it, approximately 2.6 GB, through LiteRT-LM |
 | **Storage** | SQLite for notes, enrichments, tags, tasks, reminders, embeddings, revisions, and deletion work |
-| **Search** | SQLite FTS5 plus 384-dimensional MiniLM embeddings with hybrid ranking |
+| **Search** | SQLite FTS5 plus 384-dimensional multilingual-e5-small embeddings (Telugu and English) with hybrid ranking |
 | **Runtime** | Termux on Android, without root |
 | **Calendar** | Optional Google Calendar integration |
 

@@ -268,6 +268,34 @@ lo, hi, rest = _parse_temporal("what did I write about yoga last year")
 check("the whole calendar year, not a month either side of today", lo.startswith(utc(y - 1)) and hi.startswith(utc(y)) and "yoga" in rest, (lo, hi, rest))
 check("'this year' starts on 1 January here", _parse_temporal("yoga this year")[0].startswith(utc(y)))
 
+print("\n▸ Meaning alone, with a model whose scores mean something")
+M_ = (0.28, 0.22)
+lv = lambda sim, kw=None, stand=None, m=M_, hit=0: aq.level(hit, 2, "vec", 1.0, sim, kw, kw is not None, stand, m)
+check("a clear score counts by itself, also beside a note that shares a word", lv(0.30) == "related" and lv(0.39, kw=0.41) == "related")
+check("…but not when it is far below that note", lv(0.30, kw=0.60) == "weak")
+check("a faint one only when it stands out from the notebook", lv(0.24, stand=0.23) == "related" and lv(0.24, stand=0.27) == "weak" and lv(0.20, stand=0.10) == "weak")
+check("words still come first", lv(0.05, kw=0.05, hit=2) == "strong" and lv(0.9) == "related")
+check("the English model is judged as before", lv(0.39, kw=0.41, m=None) == "weak" and lv(0.30, stand=0.27, m=None) == "related")
+import server.search as _s
+def floor_used(pref, prof):
+    seen = {}
+    g_, a_, e_, p_ = _s._rv.gate, _s._embed_active, _s._embed_query_info, _s._get_prefs
+    nid = next(iter(ID.values()))
+    c.execute("INSERT OR REPLACE INTO note_chunks (id, note_id, idx, text, embedding, model, body_hash) VALUES ('t:0', ?, 0, 'x', ?, 'tm', 'h')", (nid, __import__("struct").pack("<2f", 1.0, 0.0))); c.commit()
+    _s._rv.gate = lambda best, floor=None, **k: (seen.update(floor=floor), ([], 0.0, 0.0))[1]
+    _s._embed_active = lambda db: {"model": "tm", "dim": 2, "profile": prof}
+    _s._embed_query_info = lambda t: {"embedding": [1.0, 0.0], "model": "tm", "dim": 2}
+    _s._get_prefs = lambda *a: dict(_s.DEFAULT_PREFS, **pref)
+    try:
+        with qs.app.app_context():
+            r_ = _s._retrieve(__import__("server.core", fromlist=["get_db"]).get_db(), "zz", "zz", "ask", "", [])
+    finally:
+        _s._rv.gate, _s._embed_active, _s._embed_query_info, _s._get_prefs = g_, a_, e_, p_
+        c.execute("DELETE FROM note_chunks WHERE id='t:0'"); c.commit()
+    return seen.get("floor"), r_.get("meaning")
+prof_ = {"floor_ask": 0.15, "floor_search": 0.26, "meaning": [0.28, 0.22]}
+check("the model's own floor is used until the slider is moved", floor_used({}, prof_) == (0.15, [0.28, 0.22]) and floor_used({"ask_min_similarity": 0.33}, prof_)[0] == 0.33, (floor_used({}, prof_), floor_used({"ask_min_similarity": 0.33}, prof_)))
+
 # ── the screen ──────────────────────────────────────────────────────────────
 # Unit check of the meaning-only rule a hash embedder can't exercise end to end.
 import server.askq as aq

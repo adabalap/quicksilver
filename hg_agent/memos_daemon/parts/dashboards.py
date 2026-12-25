@@ -199,6 +199,9 @@ class DashboardsMixin:
             # Quicksilver: compute clusters and write relationship pairs to the
             # DB. No markdown note is rendered — the PWA's Connections tab reads
             # the relationships table directly.
+            if self._index_behind():
+                log.info("    🔗 related notes: after the search index is rebuilt")
+                return
             try:
                 corpus = self._build_corpus()
                 if len(corpus) < 2:
@@ -223,10 +226,16 @@ class DashboardsMixin:
                 # not related() once per note (quadratic Python, seconds per
                 # enrichment). Clusters are no longer computed here: they only
                 # fed this log line.
+                # And only when each is among the OTHER's closest: a general sort of
+                # note (a quote, a licence) is somebody's fourth-best match everywhere
+                # and ended up with 20 links that meant nothing.
                 topk = self.cfg.get("related_top_n", 4)
-                for nm, rel in corpus.related_all(top_n=topk, threshold=self._rel_threshold()).items():
+                near = corpus.related_all(top_n=topk, threshold=self._rel_threshold())
+                back = {nm: {rn for rn, _t, _s in rel} for nm, rel in near.items()}
+                for nm, rel in near.items():
                     for rn, _t, sc in rel:
-                        _add(nm, rn, sc)
+                        if nm in back.get(rn, ()):
+                            _add(nm, rn, sc)
                 if pairs:   # an empty pass (embedder briefly down) must not wipe every link
                     self.memos.write_relationships(pairs)
                     log.info(f"    🔗 {len(pairs)} relationship pair(s)")

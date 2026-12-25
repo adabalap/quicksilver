@@ -426,11 +426,12 @@ async function openPulse(silent){
   loadConsolidation();
 }
 /* The model behind search by meaning, in words: MiniLM only knows English, so with it a
-   Telugu note is found by its words and not by what it means. Worth saying, to a
-   person with Telugu notes. */
+   Telugu note is found by its words and not by what it means. It stands in until the
+   multilingual one is downloaded. */
 function searchModelWords(m){
   if (/^medha:/.test(m||"")) return "By meaning, with Medha's model (Telugu and English)";
-  if (/minilm-l6/i.test(m||"")) return "By meaning in English; Telugu notes by their words until Medha is on";
+  if (/multilingual-e5/i.test(m||"")) return "By meaning, in Telugu and English";
+  if (/minilm-l6/i.test(m||"")) return "By meaning in English; Telugu notes by their words";
   return "By meaning, with " + (m||"").split("/").pop();
 }
 function agentCard(p, o){

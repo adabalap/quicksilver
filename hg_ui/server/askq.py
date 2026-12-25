@@ -309,7 +309,7 @@ def coverage(groups, text):
             terms += got
     return hit, len(groups), terms
 
-def level(hit, total, src, rel, sim, kw_best_sim, any_kw, standout=None):
+def level(hit, total, src, rel, sim, kw_best_sim, any_kw, standout=None, meaning=None):
     """strong | related | weak, from absolute evidence (not a rank).
 
     Words: most of the asked things in the note is strong, some is related.
@@ -317,13 +317,22 @@ def level(hit, total, src, rel, sim, kw_best_sim, any_kw, standout=None):
     at least as close in meaning as the notes that do contain the words, or,
     when no note contains them (a question in other words), when it stands out
     from the whole notebook's scores (`standout`: mean + 1.5 sd; a flat profile
-    means nothing is really close). Everything else is weak: not shown."""
+    means nothing is really close). Everything else is weak: not shown.
+
+    `meaning` (clear, faint): a model whose scores mean the same on every
+    question (the multilingual one) can say so by itself. A clear score is
+    evidence even beside notes that share a word, if it is not far below
+    theirs; a faint one only when it beats them, or stands out."""
     if total and hit:
         share = hit / total
         if share >= 0.6 or (total == 2 and hit == 1 and src == "both"):
             return "strong"
         return "related"
     if src in ("vec", "both") and isinstance(sim, (int, float)):
+        if meaning:
+            clear, faint = meaning
+            bar = kw_best_sim if any_kw else standout
+            return "related" if sim >= max(clear, 0.75 * (kw_best_sim or 0)) or (bar is not None and sim >= max(faint, bar)) else "weak"
         if any_kw:
             return "related" if (kw_best_sim is not None and sim >= kw_best_sim) else "weak"
         if standout is not None and sim < standout:

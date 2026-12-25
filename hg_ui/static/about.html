@@ -632,7 +632,7 @@ code{font-family:var(--fm);font-size:.87em;background:var(--raise);
       <tr><td>Agent</td><td>A Python daemon that watches the database and does the thinking</td></tr>
       <tr><td>Model</td><td>Gemma-4-E2B-it (2.6&nbsp;GB) via LiteRT-LM, 32K context capability</td></tr>
       <tr><td>Storage</td><td>One SQLite file — notes, enrichments, tags, tasks, reminders, revisions</td></tr>
-      <tr><td>Search</td><td>FTS5 keyword index (Indic-aware — Telugu included) + 384-dim MiniLM embeddings, hybrid ranked</td></tr>
+      <tr><td>Search</td><td>FTS5 keyword index (Indic-aware — Telugu included) + meaning search that reads Telugu and English (multilingual-e5-small, on the phone), hybrid ranked</td></tr>
       <tr><td>Ask</td><td>Same search, then the local model answers from only what it retrieved — a looser match threshold than search, since a retrieved note the model ignores costs nothing, but one that never reaches it can't be part of the answer</td></tr>
       <tr><td>Runtime</td><td>Termux on Android — no root, no special permissions</td></tr>
     </table>

@@ -183,7 +183,7 @@ the database and take effect at once.
 | Setting | Default | What it does | Example |
 |---|---|---|---|
 | `correlation_enabled` | `true` | Link related notes. Off, notes show no related links and Connections stays empty. | `true` |
-| `related_top_n` | `3` | Most related notes linked from each note. | `3`; `5` for a denser graph |
+| `related_top_n` | `3` | Most related notes linked from each note. Two notes are linked when each is among the other's closest this many. | `3`; `5` for a denser graph |
 | `correlation_corpus_size` | `2000` | How many recent notes are compared. Memory use is small (about 1.5 KB per note), so raise it as your collection grows. | `2000` |
 | `correlation_cache_seconds` | `120` | How long the set of notes used for related links is reused as it is. After that only the notes changed since are re-read. | `120` |
 | `correlation_cache_max_seconds` | `21600` | How long before the set of notes used for related links is rebuilt from scratch rather than just updated with what changed. A backstop; updates catch new, edited and deleted notes. | `21600` (6 hours) |
@@ -192,12 +192,12 @@ the database and take effect at once.
 | `embeddings_enabled` | `true` | `false` loads no embedding model at all: saves memory and heat, and search becomes keyword-only. | `true` |
 | `embed_provider` | `"auto"` | Where note embeddings come from. `auto` uses Medha's embedding model when it has one (multilingual, one model on the phone instead of two) and otherwise `embed_model` in the agent. Once the index is built with Medha, a Medha that is briefly down is waited for rather than swapped out. `medha` or `local` force one. | `auto` |
 | `embed_medha_timeout_s` | `20` | Seconds to wait for Medha to embed one text. | `20` |
-| `embed_model` | `"all-MiniLM-L6-v2"` | Sentence-embedding model, a name or local path. The default is small and separated topics best on real notes. Blank forces keyword mode. | `"all-MiniLM-L6-v2"` |
-| `embed_model_fallback` | `""` | Used if `embed_model` cannot load. Vectors from different models are never mixed, so this only means a re-index later. | `""` |
+| `embed_model` | `"multilingual-e5-small"` | The model behind search by meaning, a name or local path. The default reads Telugu and English and finds a note in either from a question in either; it is downloaded once in the background (about 135 MB) while `embed_model_fallback` goes on working. `all-MiniLM-L6-v2` is English only and needs about 140 MB less memory. Blank forces keyword mode. | `"multilingual-e5-small"` |
+| `embed_model_fallback` | `"all-MiniLM-L6-v2"` | Used while `embed_model` is not downloaded yet, or if it cannot load. Vectors from different models are never mixed, so this only means a re-index later. | `"all-MiniLM-L6-v2"` |
 | `embed_backend` | `"auto"` | `auto` tries ONNX first (no PyTorch needed), then sentence-transformers. Force `onnx` or `sentence-transformers`. | `"auto"` |
 | `embed_onnx_dir` | `""` | A folder already holding `model.onnx` and `tokenizer.json`, which skips the one-time download. | `"/root/models/minilm"` |
 | `embed_cache_dir` | `""` | Optional folder for downloaded embedding models. | `""` |
-| `embed_related_threshold` | `0.45` | How similar two notes must be to be linked (embedding scale). | `0.45` |
+| `embed_related_threshold` | `0.45` | How similar two notes must be to be linked. This, the cluster threshold, the band and the assist are on all-MiniLM-L6-v2's scale; left at the default, the multilingual model uses its own (0.36, 0.42, 0.06, 0.10). | `0.45` |
 | `embed_cluster_threshold` | `0.55` | How similar to be grouped into one cluster. | `0.55` |
 | `embed_confirm_band` | `0.1` | A borderline pair just above the threshold is linked only if the notes share a tag; above the band a strong score links alone. 0 turns the guard off. | `0.10` |
 | `embed_tag_assist` | `0.2` | The opposite help: a pair sharing a tag may link at a lower score (threshold minus this). | `0.20` |
